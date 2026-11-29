@@ -6,13 +6,14 @@ else — terrain, props, effects, icons, UI — must look like it belongs next t
 
 ## Rendering facts
 
-- Isometric tiles 64×32 world px. Game camera zoom is 1.8. Procedural textures are
-  drawn at `TEXTURE_SCALE` (3×) and displayed at 1/3, so one texture pixel is ~0.6
-  screen px: details under ~2 texture px vanish, anything at 4+ reads.
+- Isometric tiles 64×32 world px. Game camera zoom is 1.8 × `RENDER_SCALE`. Procedural textures
+  are drawn at `TEXTURE_SCALE` (2× on a normal display, 3× when `RENDER_SCALE` ≥ 1.5) and displayed
+  at 1/`TEXTURE_SCALE`, so one texture pixel is roughly one screen pixel: 1 texture px details get
+  soft, anything at 3–4 px reads as a stroke. Draw thin accents at ≥ 2 texture px.
 - Light comes from the upper left. Shadows lean cool (purple/blue), highlights warm.
 - Canvas work happens once at load (sheet/tile generation). Keep per-frame work to
-  cheap sprite/tween operations. A zone should not take more than ~0.5 s longer to
-  load because of art.
+  cheap sprite/tween operations. A zone should not take more than ~0.5 s of extra load
+  for its art (a software renderer can take ~1 s for a fresh monster/NPC set).
 - Use the rig helpers for cel shading: `tone()` builds base/shade/light/line from
   one colour; `cel(ctx, path, tone)` fills a shape with a shade band (lower right),
   light band (upper left) and coloured line art. `glow()` for emissive light.

@@ -5,9 +5,10 @@
 
 ## 1. 玩家看到什么
 
-- 背景音乐默认由游戏自己的程序化配乐（`ScorePlayer` + `Composer`）演奏，一切照旧。
+- 背景音乐默认播放**随包发行的生成片段**（第 5 节：14 条按拍对齐的 Ogg/Opus bed，场景主题 × explore/combat 各一条），
+  没有对应 bed 的场景才回落到 CC0 内容包 / 程序化配乐（`ScorePlayer` + `Composer`）。不联网、不需要服务。
 - 启动本地配乐服务并用 `?mrt` 打开后，游戏每次**切场景 / 进入战斗**都会请求一段对应氛围的生成片段；
-  片段就绪后在下一次crossfade 里无缝接管（1 s 淡入淡出）。**不带 `?mrt` 时完全不联网**，只放程序化配乐。
+  片段就绪后在下一次crossfade 里无缝接管（1 s 淡入淡出）。**不带 `?mrt` 时完全不联网**（也不探 127.0.0.1），播放的是随包 bed。
 - 只要**当前正在播放的一层音乐来自生成器**，左上角会出现角标：
 
   | 角标 | 含义 |
@@ -130,11 +131,11 @@ npm run music-server
 #    git clone https://github.com/boltomli/mrt-toolkit  &&  MRT_TOOLKIT=<clone> npm run music-server:mrt
 npm run music-server:mrt
 
-# 3) 打开游戏（**生成是显式开启的**，不带参数就是纯程序化配乐）
+# 3) 打开游戏（生成是显式开启的；不带参数播第 5 节的随包 bed，不联网）
 npm run dev
 #   http://localhost:5173/abyssfire/?mrt                → 用本机 127.0.0.1:8787
 #   http://localhost:5173/abyssfire/?mrt=http://192.168.1.9:8787
-#   http://localhost:5173/abyssfire/                    → 不提生成，纯程序化配乐
+#   http://localhost:5173/abyssfire/                    → 不提生成，播随包 bed
 #   ?mrt=off                                            → 显式关掉（存在 localStorage 时也用它覆盖）
 ```
 
@@ -175,7 +176,7 @@ localStorage `abyssfire_music_server`）就完全不发请求、不产生控制�
 
 ## 8. 验收清单（demo 标准）
 
-- [x] 发行默认：不带 `?mrt` 时零请求、零控制台报错，听感与改动前完全一致（`GeneratedMusic.test.ts` 直接断言 `server = null / state = off`）。
+- [x] 发行默认：不带 `?mrt` 时零请求、零控制台报错，播放的是随包 bed（`GeneratedMusic.test.ts` 直接断言 `server = null / state = off`，`BgmBeds.test.ts` + `smoke:dist` 断言 bed 真实解码）。
 - [x] `?mrt=off` 或在播放中强杀服务：现有片段播完即回落到程序化配乐，无异常、无静音。
 - [x] `npm run music-server` + 进场景：几秒内角标亮起，solo/战斗切换有淡化过渡。
 - [x] 回到同一场景状态：走缓存，无重复生成。

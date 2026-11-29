@@ -1,5 +1,8 @@
 # Validation Contract: Story Content Milestone
 
+> **Status: historical.** This is the acceptance contract written for a past milestone (2026-03), kept as a record of what was reviewed then.
+> The game has moved on since — where a detail here (key bindings, field names, file paths) differs from the code or `CLAUDE.md`, the code is authoritative.
+
 ---
 
 ## NPC Dialogue Trees

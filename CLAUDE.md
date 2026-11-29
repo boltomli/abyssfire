@@ -8,16 +8,18 @@ Isometric ARPG web game with DnD-style world, Diablo II loot system, real-time a
 npm install
 npm run dev      # dev server at localhost:5173
 npm run build    # production build to dist/
+npm test         # Vitest suites (84 files)
+npx tsc --noEmit # type check
 ```
 
 Deployed to GitHub Pages via `.github/workflows/deploy.yml` — push to `main` auto-deploys.
 
 ## Tech Stack
 
-- **Engine**: Phaser 3 (v3.80+), TypeScript, Vite
+- **Engine**: Phaser 3 (v3.90), TypeScript, Vite
 - **Storage**: IndexedDB via Dexie.js (saves, stash)
 - **State**: Custom EventBus pub/sub + direct references
-- **Art**: Procedurally generated sprites with external asset override (cartoon-style PNG fallback)
+- **Art**: Procedurally generated cel-shaded sprites/terrain/VFX/icons, with external PNG override per texture key
 - **Resolution**: 1280x720 logical, isometric tiles 64x32. The canvas renders at `RENDER_SCALE` (1 / 1.5 / 2 × by window size, device pixel ratio and render quality; `?res=` overrides) with every camera zoomed to match, so code stays in logical pixels: screen-fixed scenes call `applyScreenCamera`, the zone camera is `ZONE_CAMERA_ZOOM × RENDER_SCALE`, and raw pointer coordinates in UI code go through `/ RENDER_SCALE` (`logicalPointer`). Text is rasterised at the matching resolution (`installTextResolution`)
 
 ## Project Structure
@@ -28,43 +30,62 @@ src/
   config.ts            # Game constants (tile size, resolution)
   scenes/
     BootScene.ts       # Asset loading + procedural texture generation
-    MenuScene.ts       # Title screen, class selection, save slots
+    MenuScene.ts       # Title screen, class selection, resume autosave
     ZoneScene.ts       # Main game scene (map, entities, combat loop)
     UIScene.ts         # HUD overlay (HP/MP bars, skill bar, panels)
+    StoryScene.ts      # Cutscenes, chapter cards, whispers, credits
   entities/
     Player.ts          # Player state, stats, movement, class data
     Monster.ts         # Monster entity, AI, aggro, drops
     NPC.ts             # Non-player characters (shops, quests, dialogue)
   systems/
     CombatSystem.ts    # Damage calc, auto-attack, skill execution
+    HitFeedback.ts     # Hit classification + hit-stop/flash/recoil/shake
     LootSystem.ts      # Item generation, affixes, quality tiers (D2-style)
+    CraftingSystem.ts  # Blacksmith: salvage, reforge, quality, sockets
     InventorySystem.ts # Equipment, inventory grid, stat bonuses
     QuestSystem.ts     # Quest tracking, objectives, rewards
     PathfindingSystem.ts # A* pathfinding on isometric grid
     FogOfWarSystem.ts  # Vision radius, explored/unexplored state
-    MapGenerator.ts    # Procedural map generation (BSP + cellular automata)
-    HomesteadSystem.ts # Player housing, buildings, pets
-    SaveSystem.ts      # IndexedDB persistence via Dexie
-    AudioSystem.ts     # BGM + SFX (Web Audio API)
+    MapGenerator.ts    # Procedural terrain: seeded noise, wall clusters, drunk-walk paths, cellular-automata water
+    HomesteadSystem.ts # Ember Tower buildings, embers, garden, expeditions
+    EmberTower.ts      # In-world tower props, portal, harvest/upgrade actions
+    PetSystem.ts       # Ley-beasts: levels, bond, evolution (pure state)
+    PetCompanion.ts    # Ley-beast runtime: follow, fight, abilities
+    SpiritSystem.ts    # Class Spirit meter / Resonance
+    MercenarySystem.ts # Hireable companions
+    DungeonSystem.ts   # Sub-dungeons + Abyss Labyrinth runs (tiers, curses, boons)
+    StoryDirector.ts   # Story beat queue + cinematic lock
+    SaveSystem.ts      # IndexedDB persistence via Dexie + migrations
+    AudioManager.ts / audio/ # BGM layers, generated beds, SFX
     AchievementSystem.ts # Achievement tracking
-    SkillEffectSystem.ts # Skill VFX (particles, tweens, screen shake)
+    SkillEffectSystem.ts / VFXManager.ts # Skill VFX, impacts, camera shake
   data/
-    classes/           # Warrior, Mage, Rogue definitions
-    items/             # Item bases, affixes, legendaries, sets
+    classes/           # Warrior, Mage, Rogue definitions incl. skill trees
+    items/             # Item bases, affixes, sets
     maps/              # Zone map data (tile grids, spawns, exits, NPCs)
     monsters/          # Monster definitions per zone
     quests/            # Quest definitions
-    skills/            # Skill trees per class
-    types.ts           # Shared type definitions
+    story/             # Story script + trigger types
+    pets.ts, homestead.ts, npcs.ts, dialogueTrees.ts, abyssRun.ts,
+    miniBosses.ts, loreCollectibles.ts, dungeonData.ts, subDungeons.ts
+    types.ts           # Shared type definitions (incl. SaveData)
+  graphics/
+    sprites/           # Rig-based character/monster/NPC/pet sheets
+    terrain/ props/ vfx/ icons/ # Zone terrain, props, pooled VFX, icons
+  ui/                  # HUD panels + procedural UI kit (UiKit.ts)
+  i18n/                # locales (zh-CN, en) + t()
+  rendering/           # RENDER_SCALE / render quality plumbing
+  game/GameSession.ts  # Per-playthrough systems (inventory, pets, story…)
   utils/
     EventBus.ts        # Typed event system (GameEvents enum)
     IsometricUtils.ts  # Screen <-> tile coordinate conversion
     MathUtils.ts       # Distance, random, clamping helpers
-  ui/                  # (future) extracted UI components
 docs/
   game-design.md       # Full game design document
+  story.md, art-direction.md, generated-bgm.md, homestead-pets.md
 public/                # Static assets served by Vite
-  assets/              # External art assets (tiles, sprites)
+  assets/              # External art + audio assets (override texture keys)
 ```
 
 ## Architecture Patterns
@@ -138,6 +159,13 @@ Each zone (`src/data/maps/`) defines: tile grid, spawn points, NPC positions, ex
 ### Loot System (D2-style)
 Quality tiers: Normal (white) -> Magic (blue, 1-2 affixes) -> Rare (yellow, 3-4) -> Legendary (orange, fixed) -> Set (green). Affixes have tiers 1-5 scaling with zone difficulty.
 
+### Save Data & Upstream Compatibility
+- One autosave record (`id: 'autosave'`) in IndexedDB. `CURRENT_SAVE_VERSION` lives in `src/systems/SaveSystem.ts` (currently 3) and `migrateSaveData()` runs the chain (`migrateV1toV2` → `migrateV2toV3`) on load, then persists the upgraded record so it only runs once.
+- **Additive only.** A field added to `SaveData` / `homestead` / `player` is optional (`?`) and gets a default on read. That is what keeps a save written by an older build (or by upstream) loading here; a save written here stays loadable upstream as long as the fields upstream already knows keep their shape — do not repurpose an existing field, add a new one.
+- **Stable ids.** Saves reference data by id: item `baseId`, `petId`, map ids (`player.currentMap`, `exploration` keys, `towerReturn`), quest ids, achievement progress keys (`kill:<monsterId>`, `level`, `explore`, …). Never rename or delete one of these to change its meaning — add a new id and migrate.
+- Normalisers are defensive on read: `migratePetSave()` accepts either `SaveData.pets` or the legacy `homestead.pets` + `activePet`, clamps level/exp/bond and drops unknown pet ids; `HomesteadTower.load()` defaults every tower field (`embers`, `garden`, `expedition`, `blessing`, `towerReturn`) so a pre-tower save comes up empty instead of `undefined`.
+- Guards: `SaveMigration.test.ts` (v1 fixture through to v3), `SpiritSaveMigration.test.ts`, `PetSystem.test.ts` (legacy pet block), `cross-area-integration.test.ts` (save → load deep-equal). Extend them whenever you add a saved field.
+
 ## Key Conventions
 
 - **Language**: TypeScript strict mode, no `any` unless interfacing with Phaser internals
@@ -164,7 +192,7 @@ Quality tiers: Normal (white) -> Magic (blue, 1-2 affixes) -> Rare (yellow, 3-4)
 - Quest system with tracking; NPC shops, dialogue trees, quests
 - Fog of war, minimap, Ember Tower homestead and ley-beast companions (see above), achievements
 - Save/load via IndexedDB; audio (BGM + SFX); zh-CN / en localisation (`t()`)
-- Keyboard controls (WASD, 1-6 skills, I/K/M/H/C/P/U panels), click or hold-to-move with the mouse (`ZoneScene.updateHoldMove`: the hero keeps walking toward the held pointer, re-pathing as it moves) and mobile touch controls
+- Keyboard controls (WASD/arrows, 1-6 skills, TAB auto-combat, Q cycle target, SPACE dodge, R/right-click town portal, I inventory, K skills, M map, H homestead, C character, J quests, P ley-beasts, U mercenary, V achievements, O audio, ESC menu), click or hold-to-move with the mouse (`ZoneScene.updateHoldMove`: the hero keeps walking toward the held pointer, re-pathing as it moves) and mobile touch controls
 - Art: all characters, monsters and NPCs are procedural cel-shaded rigs (`src/graphics/sprites/rig/`);
   zone-themed terrain (`src/graphics/terrain/`), props, pooled skill VFX (`src/graphics/vfx/`),
   item/skill icons (`src/graphics/icons/`) and the UI kit (`src/ui/UiKit.ts`) follow
