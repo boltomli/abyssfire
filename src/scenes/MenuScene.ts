@@ -15,6 +15,7 @@ import { getZoneName } from '../i18n/gameAccessors';
 import { AllClasses } from '../data/classes';
 import { addFrame, addButton, addDivider, addTitleFlourishes, UI_COLORS, type UiButton, type ButtonVariant } from '../ui/UiKit';
 import { applyScreenCamera } from '../rendering/RenderScalePhaser';
+import { JUKEBOX_TRACKS } from '../data/musicJukebox';
 
 const MENU_FONT = '"Noto Sans SC", "Noto Sans TC", sans-serif';
 const MENU_TITLE_FONT = '"Cinzel", "Noto Sans SC", "Noto Sans TC", serif';
@@ -26,20 +27,6 @@ const px = (n: number) => Math.round(n * DPR);
 
 const W = GAME_WIDTH * DPR;
 const H = GAME_HEIGHT * DPR;
-
-const JUKEBOX_TRACKS = [
-  { titleKey: 'menu.jukebox.track.menu', zoneId: 'menu', state: 'explore' as const, duration: 120 },
-  { titleKey: 'menu.jukebox.track.emerald_plains.explore', zoneId: 'emerald_plains', state: 'explore' as const, duration: 180 },
-  { titleKey: 'menu.jukebox.track.emerald_plains.combat', zoneId: 'emerald_plains', state: 'combat' as const, duration: 150 },
-  { titleKey: 'menu.jukebox.track.twilight_forest.explore', zoneId: 'twilight_forest', state: 'explore' as const, duration: 210 },
-  { titleKey: 'menu.jukebox.track.twilight_forest.combat', zoneId: 'twilight_forest', state: 'combat' as const, duration: 150 },
-  { titleKey: 'menu.jukebox.track.anvil_mountains.explore', zoneId: 'anvil_mountains', state: 'explore' as const, duration: 180 },
-  { titleKey: 'menu.jukebox.track.anvil_mountains.combat', zoneId: 'anvil_mountains', state: 'combat' as const, duration: 150 },
-  { titleKey: 'menu.jukebox.track.scorching_desert.explore', zoneId: 'scorching_desert', state: 'explore' as const, duration: 180 },
-  { titleKey: 'menu.jukebox.track.scorching_desert.combat', zoneId: 'scorching_desert', state: 'combat' as const, duration: 150 },
-  { titleKey: 'menu.jukebox.track.abyss_rift.explore', zoneId: 'abyss_rift', state: 'explore' as const, duration: 210 },
-  { titleKey: 'menu.jukebox.track.abyss_rift.combat', zoneId: 'abyss_rift', state: 'combat' as const, duration: 180 },
-];
 
 function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -747,6 +734,8 @@ export class MenuScene extends Phaser.Scene {
           ['J', t('menu.helpPanel.ui.questLog')],
           ['M', t('menu.helpPanel.ui.map')],
           ['H', t('menu.helpPanel.ui.homestead')],
+          ['P', t('menu.helpPanel.ui.pets')],
+          ['U', t('menu.helpPanel.ui.companion')],
           ['O', t('menu.helpPanel.ui.audio')],
           ['ESC', t('menu.helpPanel.ui.escape')],
         ],

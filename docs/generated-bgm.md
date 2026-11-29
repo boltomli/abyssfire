@@ -66,12 +66,32 @@ ZoneScene ─ZONE_ENTERED / COMBAT_STATE_CHANGED─▶ AudioManager
 
 | 维度 | 例子 |
 | --- | --- |
-| 场景（主题） | `emerald_plains` → `warm pastoral fantasy, gentle strings, soft flute and harp` |
+| 场景（主题） | `emerald_plains` → `warm pastoral fantasy, gentle strings, soft flute and harp`；`ember_tower`（余烬之塔）→ `cozy hearthside homestead, warm acoustic guitar, soft humming pad` |
 | 阶段（MusicState） | `explore` → `exploration, no drums, spacious arrangement`；`combat` → `driving percussion, tense strings, battle music` |
 | 进度（0..1 三分法） | `understated opening` / `building middle section` / `climactic final section` |
 | 威胁 | 战斗时追加 `dark brooding undertone` |
 
 `victory` 永远不生成（预置 stinger）；连续量（强度、音量）**不进 prompt**，留在 Web Audio 侧。
+
+### 场景表（每个场景都有可用标签）
+
+`src/systems/audio/musicScenes.ts` 是唯一来源：场景 id → 主题，主题同时拥有程序化配乐、内容包键、
+生成片段键和生成标签。当前覆盖：
+
+| 场景 | 主题 | 生成标签 |
+| --- | --- | --- |
+| `menu` | menu | wistful solo piano, slow and quiet |
+| `emerald_plains` | emerald_plains | warm pastoral fantasy, gentle strings, soft flute and harp |
+| `twilight_forest` | twilight_forest | calm ambient forest, sparse piano, mysterious night air |
+| `anvil_mountains` | anvil_mountains | epic dwarven forge, low brass, hammered anvil percussion |
+| `scorching_desert` | scorching_desert | exotic desert caravan, plucked oud, phrygian melodic line |
+| `abyss_rift` | abyss_rift | dark brooding abyss, dissonant strings, distant choir |
+| `ember_tower`（余烬之塔/homestead） | ember_tower | cozy hearthside homestead, warm acoustic guitar, soft humming pad |
+| `dungeon_floor_N`（深渊迷宫各层） | abyss_rift | 同上（前缀规则） |
+
+`MusicSceneLabels.test.ts` 遍历 `AllMaps` + `menu` + 迷宫层 + 点唱机曲目，断言每个场景都能解析出
+主题、配乐和标签，且 `ZONE_THEMES` / `ZONE_SCORES` / `ZONE_PROMPT_STYLES` 三张表键完全一致——
+新加场景不写标签会直接测试失败。
 
 ## 5. 运行
 

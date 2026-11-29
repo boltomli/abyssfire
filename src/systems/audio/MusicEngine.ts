@@ -19,17 +19,13 @@ import { AudioLoader } from './AudioLoader';
 import { ScorePlayer, type ScoreSpec } from './ScorePlayer';
 import type { EffectsChainConfig, MusicState, ZoneTheme } from './types';
 import { generatedBgmKey, musicSourceFor, type BgmSource } from './generatedMusic';
+import { musicThemeId } from './musicScenes';
 
 /**
- * Zone id → music theme id. Abyss Labyrinth floors are generated per run and share
- * the rift's score (and its generated takes). Returns null for a zone with no music.
+ * Zone id → music theme id, from the scene registry (src/systems/audio/musicScenes.ts).
+ * Every scene the game can show is listed there with its generation label.
  */
-export function musicThemeId(zoneId: string | null | undefined): string | null {
-  if (!zoneId) return null;
-  if (ZONE_THEMES[zoneId]) return zoneId;
-  if (zoneId.startsWith('dungeon_floor_')) return 'abyss_rift';
-  return null;
-}
+export { musicThemeId };
 
 // ---------------------------------------------------------------------------
 // Zone theme definitions
@@ -92,6 +88,19 @@ export const ZONE_THEMES: Record<string, ZoneTheme> = {
     reverbMix: 0.38,
     reverbDecay: 2.5,
     reverbPreDelay: 0.030,
+  },
+  // The homestead (余烬之塔): the plains' palette, slower and warmer, so the tower
+  // reads as "home" while still sharing the zones' harmonic world.
+  ember_tower: {
+    id: 'ember_tower',
+    baseKey: 130.81,
+    scale: [130.81, 146.83, 164.81, 196.00, 220.00, 246.94],
+    tempo: 62,
+    padWaveform: 'triangle',
+    mood: 'pastoral',
+    reverbMix: 0.26,
+    reverbDecay: 1.5,
+    reverbPreDelay: 0.020,
   },
   menu: {
     id: 'menu',
@@ -178,6 +187,16 @@ export const ZONE_SCORES: Record<string, ScoreSpec> = {
     arp: { wave: 'sine', gain: 0.028, low: 60, high: 79, perBeat: 1, decay: 1.5 },
     bell: { gain: 0.02 },
     combatTempo: 1.35,
+  },
+  // Homestead: the plains' song at a hearth-side pace (see ZONE_THEMES.ember_tower).
+  ember_tower: {
+    tonic: 62, mode: 'major', progression: [0, 3, 4, 0], barsPerChord: 2, beatsPerBar: 4, tempo: 68,
+    pad: { wave: 'triangle', gain: 0.055, cutoff: 1400 },
+    bass: { gain: 0.04, beats: [0] },
+    lead: { wave: 'sine', gain: 0.055, low: 69, high: 84, density: 0.35, vibrato: 8 },
+    arp: { wave: 'triangle', gain: 0.028, low: 62, high: 79, perBeat: 1, decay: 0.9 },
+    bell: { gain: 0.02 },
+    combatTempo: 1.15,
   },
   // Title theme: A minor, slow and wistful.
   menu: {

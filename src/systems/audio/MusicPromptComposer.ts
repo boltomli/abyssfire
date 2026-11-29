@@ -19,6 +19,8 @@ export const ZONE_PROMPT_STYLES: Record<string, string> = {
   anvil_mountains: 'epic dwarven forge, low brass, hammered anvil percussion',
   scorching_desert: 'exotic desert caravan, plucked oud, phrygian melodic line',
   abyss_rift: 'dark brooding abyss, dissonant strings, distant choir',
+  // Homestead (余烬之塔): safe, domestic, embers rather than danger.
+  ember_tower: 'cozy hearthside homestead, warm acoustic guitar, soft humming pad',
   menu: 'wistful solo piano, slow and quiet',
 };
 
