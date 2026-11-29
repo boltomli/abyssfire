@@ -2,7 +2,7 @@ import { EventBus, GameEvents } from '../utils/EventBus';
 import type { AchievementDefinition } from '../data/types';
 import { t } from '../i18n';
 
-const ACHIEVEMENTS: AchievementDefinition[] = [
+export const ACHIEVEMENTS: AchievementDefinition[] = [
   { id: 'ach_first_kill', name: '初出茅庐', description: '击杀第一个怪物', type: 'kill', required: 1, title: '新手冒险者' },
   { id: 'ach_kill_100', name: '百人斩', description: '击杀100个怪物', type: 'kill', required: 100, reward: { stat: 'damage', value: 2 } },
   { id: 'ach_kill_500', name: '屠戮者', description: '击杀500个怪物', type: 'kill', required: 500, reward: { stat: 'damage', value: 5 }, title: '屠戮者' },
