@@ -161,6 +161,25 @@ while (!responses.some((r) => r.url.endsWith('.wav')) && Date.now() < clipDeadli
 
 // Decode the take with the browser's real decoder — the same path the game uses.
 // A synth/format bug would show up here as a decode failure.
+const bedRequests = (r) => r.requests.filter((u) => u.includes('/bgm_gen/') && u.endsWith('.ogg'));
+
+// The shipped bed pack is what a plain build plays: decode one with the page's own
+// AudioContext (Opus in Ogg; Safari < 16 cannot decode it and the mp3 pack covers).
+const shippedBedUrl = bedRequests(plain).find((u) => u.endsWith('menu_explore.ogg')) ?? bedRequests(plain)[0];
+const shippedBed = shippedBedUrl
+  ? await send('Runtime.evaluate', {
+    expression: `(async () => {
+      const res = await fetch(${JSON.stringify(shippedBedUrl)});
+      const buf = await res.arrayBuffer();
+      const bytes = buf.byteLength;
+      const audio = await new AudioContext().decodeAudioData(buf);
+      return JSON.stringify({ bytes, duration: audio.duration, channels: audio.numberOfChannels, rate: audio.sampleRate });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  }).then((r) => (r.result?.value ? JSON.parse(r.result.value) : null))
+  : null;
+
 const clipUrl = optIn.responses.find((r) => r.url.endsWith('.wav') && r.status === 200)?.url;
 let decoded = null;
 if (clipUrl) {
@@ -205,6 +224,7 @@ const report = {
     responsesFromSidecar: optIn.responses,
     consoleErrors: optIn.consoleErrors,
     decodedTake: decoded,
+    shippedBed: { url: shippedBedUrl, decoded: shippedBed },
     server: status && { backend: status.backend, cache: status.cache },
   },
 };
@@ -214,6 +234,9 @@ const checks = {
   'plain build boots': report.plain.booted,
   'plain build never contacts the sidecar': report.plain.requestsToSidecar.length === 0,
   'plain build has no console errors': report.plain.consoleErrors.length === 0,
+  'plain build loads the shipped generated beds': bedRequests(plain).length > 0,
+  'shipped bed decodes (48k stereo, ~60 s)': !!shippedBed
+    && shippedBed.channels === 2 && shippedBed.rate === 48000 && shippedBed.duration > 30,
   '?mrt probes /health': report.optIn.requestsToSidecar.some((u) => u.endsWith('/health')),
   '?mrt posts /generate': optIn.requests.some((u) => u.endsWith('/generate')),
   'generated take was fetched (200)': clipOk || (status?.cache ?? 0) > 0,

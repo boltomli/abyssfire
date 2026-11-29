@@ -10,6 +10,7 @@ on the player's machine, no GPU, no network, and speaks the same HTTP contract a
 | `.pkg/onnx-music-server/onnx-music-server.exe` | standalone server on `127.0.0.1:8787` |
 | `SMOKE_MUSIC_EXE=… npm run smoke:dist` | real built game + headless browser + this sidecar |
 | `node tools/mrt-desktop-embed/list-prompts.ts` | every prompt the game can emit (input for style-token prep) |
+| `prepare_beds.py` (`npm run music:beds`) | pre-produce the shipped pack: 14 bar-aligned ~60 s Ogg/Opus beds + beat manifest |
 | `prepare_style_tokens.py --prompts …` | MusicCoCa → `style-tokens.json` (dev-time, JAX) |
 | `.venv-cpu/Scripts/python.exe test_extend.py` | checks for the loop/variation filler |
 
@@ -23,6 +24,23 @@ on the player's machine, no GPU, no network, and speaks the same HTTP contract a
 | **Total packaged folder** | **813 MB** |
 
 Runtime: model load ~4 s (lazy, first request), ~1.1 GB working set, 4 threads.
+
+## Shipped bed pack (what the game plays by default)
+
+`prepare_beds.py` renders one clip per **scene theme × music state** (7 × explore/combat =
+14 clips) and writes them to `public/assets/audio/bgm_gen/` as Ogg/Opus with a
+`manifest.json`:
+
+* length snapped to **whole bars** at the theme's tempo (e.g. `emerald_plains` 21 bars
+  @ 84 BPM = 60.007 s), so the buffer loops on a downbeat;
+* `loopStart`/`loopEnd` = the exact rendered length, so the browser's Opus padding
+  (≈6.5 ms) is skipped and the grid cannot drift;
+* `bpm`, `beatsPerBar`, `bars`, `prompt`, `seed`, `decodedSamples` — the game loads them
+  into `bgm_gen_{theme}_{state}` and loops on those points;
+* ~1 MB per clip, **13 MB total**, ~40 s of CPU per clip (≈10 min for the pack).
+
+`--manifest-only` re-derives the beat metadata from the plan + the encoded files without
+touching the model (useful after editing tempi).
 
 ## Making it feel faster: short core + musical repeats
 

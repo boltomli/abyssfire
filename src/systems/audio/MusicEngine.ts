@@ -20,6 +20,7 @@ import { ScorePlayer, type ScoreSpec } from './ScorePlayer';
 import type { EffectsChainConfig, MusicState, ZoneTheme } from './types';
 import { generatedBgmKey, musicSourceFor, type BgmSource } from './generatedMusic';
 import { musicThemeId } from './musicScenes';
+import { bedMeta, type BedManifest } from './bgmBeds';
 
 /**
  * Zone id → music theme id, from the scene registry (src/systems/audio/musicScenes.ts).
@@ -621,12 +622,24 @@ export class MusicEngine {
     };
     set.masterGain.connect(destination);
 
-    // Precedence: generated take → shipped content pack → composed score.
+    // Precedence: generated take for this state (shipped bed or sidecar take) →
+    // a generated take of the same theme still being replaced → content pack →
+    // composed score.
     this.themeId = theme.id;
     this.source = musicSourceFor(theme.id, this.currentState, (key) => this.loader.has(key));
     const generatedKey = generatedBgmKey(theme.id, this.currentState);
     if (this.loader.has(generatedKey)) {
-      this._buildBufferLayer(ctx, set, generatedKey);
+      this._buildGeneratedBed(ctx, set, generatedKey);
+      return set;
+    }
+
+    // The take for the new state is still rendering: never drop to silence or to the
+    // score — keep looping the take we already have, evolving it (叠加运算) until the
+    // fresh one lands.
+    const borrowed = this._borrowedGeneratedKey(theme.id, this.currentState);
+    if (borrowed) {
+      this.source = 'generated';
+      this._buildGeneratedBed(ctx, set, borrowed);
       return set;
     }
 
@@ -661,6 +674,100 @@ export class MusicEngine {
   // External buffer layer
   // ---------------------------------------------------------------------------
 
+  /** Generated take of the same theme for another state, used while ours renders. */
+  private _borrowedGeneratedKey(themeId: string, state: MusicState): string | null {
+    for (const other of ['explore', 'combat'] as MusicState[]) {
+      if (other === state) continue;
+      const key = generatedBgmKey(themeId, other);
+      if (this.loader.has(key)) return key;
+    }
+    return null;
+  }
+
+  /** Beat metadata for a `bgm_gen_{theme}_{state}` key, if the shipped pack provides it. */
+  private _bedMetaFor(key: string): ReturnType<typeof bedMeta> {
+    let manifest: BedManifest | null = null;
+    try {
+      manifest = typeof __BGM_GEN_BEDS__ === 'undefined' ? null : __BGM_GEN_BEDS__ ?? null;
+    } catch {
+      manifest = null;
+    }
+    if (!manifest) return null;
+    const match = /^bgm_gen_(.+)_(explore|combat|victory)$/.exec(key);
+    if (!match) return null;
+    return bedMeta(manifest, match[1], match[2] as MusicState);
+  }
+
+  /**
+   * Plays a generated take as a bed: loops on the shipped loop points (bar-aligned,
+   * so the seam is a downbeat) and applies slow, beat-safe movement so a 60 s loop
+   * does not sit frozen — a breathing filter plus a detuned half-buffer offset layer.
+   */
+  private _buildGeneratedBed(ctx: AudioContext, set: LayerSet, key: string): void {
+    const buffer = this.loader.getBuffer(key);
+    if (!buffer) return;
+
+    const now = ctx.currentTime;
+    const loopS = Math.max(1, buffer.duration);
+    const meta = this._bedMetaFor(key);
+    const loopStart = meta ? meta.loopStart / meta.sampleRate : 0;
+    const loopEnd = meta ? Math.min(meta.loopEnd / meta.sampleRate, buffer.duration) : buffer.duration;
+    const usable = loopEnd > loopStart ? loopEnd - loopStart : loopS;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    if (meta && loopEnd > loopStart) {
+      // Whole-buffer looping would include the encoder's padding at the seam.
+      source.loopStart = loopStart;
+      source.loopEnd = loopEnd;
+    }
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.6;
+    const mainGain = ctx.createGain();
+    mainGain.gain.value = 0.92;
+    source.connect(lp).connect(mainGain).connect(set.masterGain);
+
+    // Slow breathing across ~1.5 loop passes: opens up, then settles back.
+    lp.frequency.setValueAtTime(1400, now);
+    lp.frequency.linearRampToValueAtTime(3800, now + usable * 1.5);
+    lp.frequency.linearRampToValueAtTime(1700, now + usable * 3);
+    mainGain.gain.setValueAtTime(0.86, now);
+    mainGain.gain.linearRampToValueAtTime(1, now + usable);
+
+    // Offset layer: same bed, half a loop later, slightly detuned and high-passed.
+    const layer = ctx.createBufferSource();
+    layer.buffer = buffer;
+    layer.loop = true;
+    if (meta && loopEnd > loopStart) {
+      layer.loopStart = loopStart;
+      layer.loopEnd = loopEnd;
+    }
+    layer.playbackRate.value = 1 + (Math.random() < 0.5 ? -0.003 : 0.003);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 420;
+    const layerGain = ctx.createGain();
+    layerGain.gain.setValueAtTime(0.08, now);
+    layerGain.gain.linearRampToValueAtTime(0.22, now + usable * 1.5);
+    layerGain.gain.linearRampToValueAtTime(0.14, now + usable * 3);
+    layer.connect(hp).connect(layerGain).connect(set.masterGain);
+
+    source.start(now);
+    layer.start(now + 0.05, loopStart + usable / 2);
+
+    set.nodes.push(
+      { node: source, stop: () => { try { source.stop(); } catch { /* stopped */ } } },
+      { node: lp },
+      { node: mainGain },
+      { node: layer, stop: () => { try { layer.stop(); } catch { /* stopped */ } } },
+      { node: hp },
+      { node: layerGain },
+    );
+  }
+
+  /** Plain looping layer for the shipped CC0 content pack (mp3). */
   private _buildBufferLayer(ctx: AudioContext, set: LayerSet, key: string): void {
     const buffer = this.loader.getBuffer(key);
     if (!buffer) return;

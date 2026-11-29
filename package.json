@@ -10,11 +10,14 @@
     "test": "vitest run",
     "music-server": "node tools/mrt-music-server/server.mjs",
     "music-server:mrt": "node tools/mrt-music-server/server.mjs --mrt",
+    "music:beds": "tools/mrt-desktop-embed/.venv-cpu/Scripts/python.exe tools/mrt-desktop-embed/prepare_beds.py",
+    "music:beds:manifest": "tools/mrt-desktop-embed/.venv-cpu/Scripts/python.exe tools/mrt-desktop-embed/prepare_beds.py --manifest-only",
     "smoke:dist": "node tools/smoke-dist.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4",
+    "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^4.1.10",
     "typescript": "~7.0.2",
     "vite": "^8.2.1",

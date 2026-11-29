@@ -93,7 +93,34 @@ ZoneScene ─ZONE_ENTERED / COMBAT_STATE_CHANGED─▶ AudioManager
 主题、配乐和标签，且 `ZONE_THEMES` / `ZONE_SCORES` / `ZONE_PROMPT_STYLES` 三张表键完全一致——
 新加场景不写标签会直接测试失败。
 
-## 5. 运行
+## 5. 预生成的床（默认就播这套）
+
+`npm run music:beds` 用同一个 ONNX pipeline 为**每个场景 × explore/combat** 预生成一条片段，
+按拍对齐、存成 Ogg(Opus)，放在 `public/assets/audio/bgm_gen/`：
+
+| 项 | 值 |
+| --- | --- |
+| 片段数 | 14（7 个场景主题 × explore/combat；victory 仍是程序化 stinger） |
+| 单条长度 | 整小节对齐，≈58–62 s（如 `emerald_plains` 21 小节 @84 BPM = 60.007 s） |
+| 格式 | Ogg Opus 112 kbps / 48 kHz 立体声，单条 0.8–1.1 MB，整包 **13 MB** |
+| 附带 | `manifest.json`：`bpm` / `beatsPerBar` / `bars` / `loopStart` / `loopEnd` / `decodedSamples` / `prompt` |
+| 生成成本 | 单条约 40 s CPU（核心 7.5 s × 8 次变奏），整包 ≈10 min |
+
+**启动即用**：`vite.config.ts` 把 manifest 注入为 `__BGM_GEN_BEDS__`；进入某个场景时
+`AudioManager` 把它解码进 `bgm_gen_{theme}_{state}`——和本地实时生成用的是同一批键，
+所以默认播放的就是这套床，不需要 `?mrt`、不需要服务、不联网，角标如实显示「生成音乐」。
+如果本地 sidecar 出了更新鲜的片段，直接覆盖同一个键并在 1 s 淡化里接管。
+
+**按拍循环 + 处理**：`MusicEngine._buildGeneratedBed` 用 manifest 的 `loopStart/loopEnd` 设
+`AudioBufferSourceNode.loopStart/loopEnd`（跳过 Opus 编码器 padding，接缝落在小节线上），
+再叠一层缓慢呼吸的低通（约 1.5 个循环周期开合）和一层延迟半个循环、±0.3% 失谐、420 Hz 高通的副本，
+让 60 s 的床在长时间会话里持续变化而不是冻住的循环。
+
+`BgmBeds.test.ts` 校验：每个场景主题的 explore/combat 都有片段、`bpm`/`beatsPerBar` 与
+`ZONE_SCORES` 一致、`loopEnd` 是整数小节（误差 < 0.1% 小节）、不超过解码长度、文件确实存在；
+`npm run smoke:dist` 还会在无头浏览器里断言「默认加载 bed」并真实解码成 48 kHz 立体声 60 s。
+
+@@SPLIT@@
 
 ```bash
 # 1) 只验证链路：demo 后端（无模型、秒级出片）
@@ -111,8 +138,9 @@ npm run dev
 #   ?mrt=off                                            → 显式关掉（存在 localStorage 时也用它覆盖）
 ```
 
-**发行默认就是关闭的**：`dist/` 里的游戏不会主动去探 `127.0.0.1`，没有 `?mrt`（也没有
-localStorage `abyssfire_music_server`）就完全不发请求、不产生控制台报错，配乐仍旧是自带的程序化曲。
+**发行默认不联网**：`dist/` 里的游戏不会主动去探 `127.0.0.1`，没有 `?mrt`（也没有
+localStorage `abyssfire_music_server`）就完全不发请求、不产生控制台报错——此时播放的是
+第 5 节那套**随包发行的生成片段**（没有对应 bed 的场景才回落到 CC0 内容包 / 程序化配乐）。
 启用后的地址会被记住（localStorage），存 `off` 即恢复关闭。
 服务端细节见 `tools/mrt-music-server/README.md`；打开 `http://127.0.0.1:8787/` 有独立的 prompt → wav 试听页。
 
@@ -120,7 +148,7 @@ localStorage `abyssfire_music_server`）就完全不发请求、不产生控制�
 > 浏览器对 `https` 页面访问 `http://127.0.0.1` 会走 Private Network Access 预检，
 > sidecar 已回 `Access-Control-Allow-Private-Network: true`。
 
-## 6. 文件
+## 7. 文件
 
 | 文件 | 作用 |
 | --- | --- |
@@ -136,10 +164,16 @@ localStorage `abyssfire_music_server`）就完全不发请求、不产生控制�
 | `tools/mrt-music-server/server.mjs` | sidecar：HTTP 契约、队列/缓存、demo 合成后端、MRT 常驻工作进程 |
 | `tools/mrt-music-server/mrt_worker.py` | 常驻模型 worker（stdin/stdout JSONL） |
 | `src/__tests__/GeneratedMusic.test.ts` | prompt/键/地址解析/层优先级/桥接/角标规则 |
+| `src/systems/audio/musicScenes.ts` | 场景 → 主题 → 标签的唯一注册表 |
+| `src/systems/audio/bgmBeds.ts` | 预生成 bed 的 manifest 类型与拍/循环元数据校验 |
+| `src/data/musicJukebox.ts` | 点唱机曲目（纯数据，可被测试遍历） |
+| `public/assets/audio/bgm_gen/` | **14 条预生成 bed（Ogg/Opus）+ manifest.json + CREDITS.md** |
+| `tools/mrt-desktop-embed/prepare_beds.py` | 生产这套 bed（`npm run music:beds`） |
+| `src/__tests__/BgmBeds.test.ts` | bed 覆盖/拍对齐/文件存在性校验 |
 | `src/__tests__/AudioManagerGenerativeWiring.test.ts` | `?mrt` → 桥接地址（含默认关闭） |
 | `tools/smoke-dist.mjs` | 发行包冒烟：真 sidecar + 无头浏览器跑 `dist/` |
 
-## 7. 验收清单（demo 标准）
+## 8. 验收清单（demo 标准）
 
 - [x] 发行默认：不带 `?mrt` 时零请求、零控制台报错，听感与改动前完全一致（`GeneratedMusic.test.ts` 直接断言 `server = null / state = off`）。
 - [x] `?mrt=off` 或在播放中强杀服务：现有片段播完即回落到程序化配乐，无异常、无静音。
@@ -164,7 +198,7 @@ npm run smoke:dist      # 需要 Chromium/Edge，路径用 CHROME=... 覆盖
 | 拉到的 wav 能被浏览器真实解码：48 kHz / 立体声 / 20 s | ✅（证明 demo 合成输出是合法 PCM） |
 | 带 `?mrt` 全程无控制台报错 | ✅ |
 
-## 8. 桌面内嵌（Tauri）：已实现并跑通
+## 9. 桌面内嵌（Tauri）：已实现并跑通
 
 > 详细数据与复现步骤：`tools/mrt-desktop-embed/README.md`（该目录只有测试工具，模型与 venv 都在 .gitignore 里）
 
@@ -211,7 +245,7 @@ HTTP 契约与 `tools/mrt-music-server` 完全一致，因此**游戏代码零�
 
 量化结论不变：**fp16 可发，int8 不可发**（0.3% 码一致）；GPU 仍未承诺（ORT-DirectML 在本机段错误），CPU 已够用。
 
-## 9. 对上游 [mrt-toolkit](https://github.com/boltomli/mrt-toolkit) 的反馈
+## 10. 对上游 [mrt-toolkit](https://github.com/boltomli/mrt-toolkit) 的反馈
 
 实际接入时踩到的点（按价值排序，尚未改动上游）：
 

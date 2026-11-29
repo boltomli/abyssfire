@@ -121,6 +121,12 @@ def main() -> int:
     again = extend_take(core, 4, seed=seed, log=lambda *_: None)
     check("deterministic for the same seed", np.array_equal(extended, again))
 
+    # bar-aligned beds: an exact sample target must be honoured to the sample
+    for target in (2880000, 2792727, 2880001):
+        exact = extend_take(core, 8, seed=seed, target_samples=target, log=lambda *_: None)
+        check(f"target {target} samples honoured", exact.shape[0] == target, f"got {exact.shape[0]}")
+        check(f"target {target} still loops seamlessly", seam_jump(exact) < 6.0)
+
     # 20 s target costs a ~5 s core
     core_s, repeats = plan_take(20)
     check("20 s take renders a ≈5 s core", abs(core_s - 5.0) < 0.05 and repeats == 4, f"{core_s}s × {repeats}")

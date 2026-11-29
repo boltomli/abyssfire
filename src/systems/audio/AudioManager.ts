@@ -21,6 +21,7 @@ import { buildMusicSourcePayload } from './musicSourcePayload';
 import {
   MUSIC_SERVER_STORAGE_KEY, generatedBgmKey, resolveMusicServer,
 } from './generatedMusic';
+import { bedMeta, bedUrl, type BedManifest } from './bgmBeds';
 import type { AudioSettings, MusicState, SFXType } from './types';
 
 // ---------------------------------------------------------------------------
@@ -500,6 +501,16 @@ export class AudioManager {
     }
   }
 
+  /** The shipped generated bed pack (beat-aligned 60 s clips), from the build manifest. */
+  private static bedManifest(): BedManifest | null {
+    try {
+      const injected = typeof __BGM_GEN_BEDS__ === 'undefined' ? undefined : __BGM_GEN_BEDS__;
+      return injected?.clips ? injected : null;
+    } catch {
+      return null;
+    }
+  }
+
   private async loadZoneMusicBuffers(zoneId: string, ctx: AudioContext): Promise<void> {
     const requestId = ++this.zoneMusicRequestId;
     const themeId = musicThemeId(zoneId);
@@ -515,8 +526,20 @@ export class AudioManager {
     // Keep only the current zone's music in memory.
     this.loader.releaseMatching((key) => key.startsWith('bgm_') && !keepKeys.has(key));
 
-    await Promise.all(
-      AudioManager.MUSIC_STATES.map(async (state) => {
+    await Promise.all([
+      // Shipped generated beds first: they land under the same keys a live sidecar
+      // take uses, so the pack is what plays by default and a generated take just
+      // replaces it (badge stays honest — the layer is generated either way).
+      ...AudioManager.MUSIC_STATES.map(async (state) => {
+        const clip = shippedBed(AudioManager.bedManifest(), themeId, state);
+        if (!clip) return;
+        const key = generatedBgmKey(clip.theme, state);
+        if (this.loader.has(key)) return;
+        const url = `${import.meta.env.BASE_URL}${bedUrl(clip)}`;
+        await this.loader.loadAudioFromUrl(ctx, key, url);
+      }),
+      // CC0 content pack (mp3), used when a scene has no generated bed.
+      ...AudioManager.MUSIC_STATES.map(async (state) => {
         const manifestKey = `${zoneId}_${state}`;
         const relativeUrl = __BGM_MANIFEST__[manifestKey];
         if (!relativeUrl) return;
@@ -524,7 +547,7 @@ export class AudioManager {
         const url = `${import.meta.env.BASE_URL}${relativeUrl}`;
         await this.loader.loadAudioFromUrl(ctx, key, url);
       }),
-    );
+    ]);
 
     if (requestId !== this.zoneMusicRequestId) return;
     if (!this.ctx || !this.musicGain) return;
@@ -532,6 +555,11 @@ export class AudioManager {
     this.musicEngine.refresh(this.ctx, this.musicGain);
     this.emitMusicSource();
   }
+}
+
+/** Bed clip for a theme + state (null when the pack has none or the loop data is bad). */
+function shippedBed(manifest: BedManifest | null, themeId: string | null, state: MusicState) {
+  return themeId ? bedMeta(manifest, themeId, state) : null;
 }
 
 // ---------------------------------------------------------------------------

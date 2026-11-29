@@ -173,12 +173,13 @@ class Mrt2OnnxPipeline:
         top_k: int = 40,
         seed: int | None = None,
         extend: bool = True,
+        target_seconds: float | None = None,
     ) -> Take:
         style = self.style_tokens.get(prompt)
         if style is None:
             style = self.default_style
             self.log(f"[onnx] prompt not in style-tokens.json, using default style: {prompt[:48]}…")
-        return self.generate_from_style(style, seconds, temperature, top_k, seed, extend)
+        return self.generate_from_style(style, seconds, temperature, top_k, seed, extend, target_seconds)
 
     def generate_from_style(
         self,
@@ -188,6 +189,7 @@ class Mrt2OnnxPipeline:
         top_k: int = 40,
         seed: int | None = None,
         extend: bool = True,
+        target_seconds: float | None = None,
     ) -> Take:
         # CPU RTF ≈ 5: render a few musical bars and fill the rest with varied
         # repeats instead of asking the model for the whole duration.
@@ -252,9 +254,13 @@ class Mrt2OnnxPipeline:
         # [B, T, 2] float32 → int16 (upstream applies a 0.5 gain before clipping).
         flat = np.clip(wav[0] * 0.5, -1.0, 1.0)
         core = np.round(flat * 32767.0).astype(np.int16)
+        target_samples = int(round(target_seconds * SAMPLE_RATE)) if target_seconds else None
         samples = (
-            extend_take(core, repeats, seed=seed or 0, fade_ms=LOOP_FADE_SECONDS * 1000, log=self.log)
-            if repeats > 1 else core
+            extend_take(
+                core, repeats, seed=seed or 0, fade_ms=LOOP_FADE_SECONDS * 1000,
+                target_samples=target_samples, log=self.log,
+            )
+            if repeats > 1 else (core[:target_samples] if target_samples else core)
         )
         return Take(
             samples=samples,

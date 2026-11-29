@@ -142,9 +142,14 @@ def extend_take(
     repeats: int,
     seed: int = 0,
     fade_ms: float = 140.0,
+    target_samples: int | None = None,
     log=print,
 ) -> np.ndarray:
-    """Repeat a short int16 [T, 2] take `repeats` times with musical variation."""
+    """Repeat a short int16 [T, 2] take `repeats` times with musical variation.
+
+    `target_samples` crops the result to an exact length (bar-aligned beds need it),
+    after which the end→start crossfade is re-applied inside that length.
+    """
     if core.ndim != 2 or core.shape[1] != 2:
         raise ValueError("core must be [samples, 2]")
     repeats = max(MIN_REPEATS, min(MAX_REPEATS, int(repeats)))
@@ -166,8 +171,18 @@ def extend_take(
         pieces.append(segment * gain)
 
     track = np.concatenate(pieces, axis=0)
-    # The game loops the buffer: make its end meet its start.
-    track = crossfade_loop(track, fade)
+
+    # The game loops the buffer: make its end meet its start. `crossfade_loop` shortens
+    # the result by exactly `fade` samples, so a bar-aligned bed asks for
+    # `target + fade` first and lands on the requested length to the sample.
+    if target_samples and target_samples > 0:
+        need = int(target_samples) + fade
+        if track.shape[0] < need:
+            reps = int(np.ceil(need / max(1, track.shape[0])))
+            track = np.tile(track, (reps, 1))
+        track = crossfade_loop(track[:need], fade)
+    else:
+        track = crossfade_loop(track, fade)
 
     # Level: match the core's RMS, but never clip.
     core_rms = float(np.sqrt(np.mean((core.astype(np.float64) / 32768.0) ** 2)) + 1e-9)
@@ -181,6 +196,7 @@ def extend_take(
 
     log(
         f"[extend] core {core.shape[0] / SAMPLE_RATE:.2f}s × {repeats} "
-        f"→ {track.shape[0] / SAMPLE_RATE:.2f}s (fade {fade_ms:.0f}ms, seed {seed & 0xFFFF})"
+        f"→ {track.shape[0] / SAMPLE_RATE:.2f}s (fade {fade_ms:.0f}ms, seed {seed & 0xFFFF}"
+        f"{f', target {target_samples}' if target_samples else ''})"
     )
     return np.round(np.clip(track, -1.0, 1.0) * 32767.0).astype(np.int16)
