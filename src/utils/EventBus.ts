@@ -78,6 +78,8 @@ export const GameEvents = {
   DUNGEON_RUN_END: 'dungeon:run_end',
   GEM_SOCKET_OPEN: 'gem_socket:open',
   LOCALE_CHANGED: 'locale:changed',
+  /** Audio → UI: where the current BGM layer comes from (MusicSourcePayload). */
+  MUSIC_SOURCE: 'music:source',
 } as const;
 
 // ── Abyss Labyrinth payloads ──
@@ -116,6 +118,32 @@ export interface DungeonHudPayload {
   kills: number;
   /** Run start (Date.now()) for the timer. */
   startedAt: number;
+}
+
+// ── Generated background music ──
+
+/**
+ * Emitted by AudioManager whenever the playing BGM layer (procedural score,
+ * shipped content pack, or a locally generated take) or its generation status
+ * changes. The HUD shows the “generated music” corner badge from this payload.
+ */
+export interface MusicSourcePayload {
+  /** Which layer the music engine is playing right now. */
+  source: 'none' | 'procedural' | 'external' | 'generated';
+  /** Music theme id (zone id, or the rift theme for labyrinth floors). */
+  theme: string;
+  /** Current music state. */
+  state: 'explore' | 'combat' | 'victory';
+  /** Prompt of the take for this state (playing or requested), when known. */
+  prompt: string | null;
+  /** Backend that produced the take, e.g. `mrt2_small` or `demo-synth`. */
+  backend: string | null;
+  /** Generation lifecycle for this state. */
+  generation: 'off' | 'probing' | 'queued' | 'ready' | 'error';
+  /** Music server address, or null when generation is disabled. */
+  server: string | null;
+  /** Human-readable note (server unreachable, audio locked, …). */
+  note: string | null;
 }
 
 export interface DungeonRunEndPayload {

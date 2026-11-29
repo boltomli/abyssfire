@@ -12,10 +12,15 @@
  *   - Persists/loads settings via localStorage key 'abyssfire_audio'
  */
 
-import { EventBus, GameEvents } from '../../utils/EventBus';
+import { EventBus, GameEvents, type MusicSourcePayload } from '../../utils/EventBus';
 import { AudioLoader } from './AudioLoader';
-import { MusicEngine } from './MusicEngine';
+import { GenerativeMusicBridge } from './GenerativeMusicBridge';
+import { MusicEngine, musicThemeId } from './MusicEngine';
 import { SFXEngine } from './SFXEngine';
+import { buildMusicSourcePayload } from './musicSourcePayload';
+import {
+  MUSIC_SERVER_STORAGE_KEY, generatedBgmKey, resolveMusicServer,
+} from './generatedMusic';
 import type { AudioSettings, MusicState, SFXType } from './types';
 
 // ---------------------------------------------------------------------------
@@ -48,6 +53,10 @@ export class AudioManager {
   private sfxEngine: SFXEngine;
 
   private settings: AudioSettings;
+  /** Optional local Magenta RealTime music server client (null-safe: disabled by default off-box). */
+  private generativeMusic: GenerativeMusicBridge;
+  private lastMusicSourcePayload: MusicSourcePayload | null = null;
+  private lastMusicSourceSignature = '';
   private zoneMusicRequestId = 0;
   private lifecycle: 'locked' | 'unlocking' | 'ready' | 'failed' = 'locked';
   private unlockPromise: Promise<void> | null = null;
@@ -65,9 +74,80 @@ export class AudioManager {
     this.sfxEngine = new SFXEngine(this.loader);
 
     this.settings = this.loadSettings();
+    this.generativeMusic = this.createGenerativeMusic();
     this.setupEventListeners();
     this.setupUnlockGesture();
     this.setupVisibilityHandling();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Generative (Magenta RealTime 2) background music
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Reads the music-server override: `?mrt=off` / `?mrt=http://host:8787`, then
+   * the persisted value, then the localhost default (src/systems/audio/generatedMusic.ts).
+   */
+  private resolveServerOverride(): string | null {
+    let search: string | undefined;
+    let stored: string | null = null;
+    try {
+      if (typeof window !== 'undefined') search = window.location.search;
+      stored = localStorage.getItem(MUSIC_SERVER_STORAGE_KEY);
+    } catch {
+      // Private mode: fall back to the query string / default.
+    }
+    return resolveMusicServer(search, stored);
+  }
+
+  private createGenerativeMusic(): GenerativeMusicBridge {
+    return new GenerativeMusicBridge({
+      loader: this.loader,
+      getContext: () => this.getReadyContext(),
+      serverUrl: this.resolveServerOverride(),
+      // Taking over happens on the engine's own crossfade, so the player hears a
+      // 1 s fade at a section boundary rather than a jump (docs/design.md §6.1).
+      onTakeReady: () => {
+        const ctx = this.getReadyContext();
+        if (ctx && this.musicGain) this.musicEngine.refresh(ctx, this.musicGain);
+        this.emitMusicSource();
+      },
+      onStatusChange: () => this.emitMusicSource(),
+      threat: () => (this.desiredState === 'combat' ? 'high' : 'low'),
+      progress: () => 0,
+    });
+  }
+
+  /** Latest “where is this music from” snapshot, for UI initialisation. */
+  getMusicSource(): MusicSourcePayload | null {
+    return this.lastMusicSourcePayload;
+  }
+
+  /** Generation status of the local music server (server, backend, note, …). */
+  getGeneratedMusicStatus(): ReturnType<GenerativeMusicBridge['getStatus']> {
+    return this.generativeMusic.getStatus();
+  }
+
+  /** Re-emit the music-source payload (only when it actually changed). */
+  private emitMusicSource(): void {
+    const theme = musicThemeId(this.desiredZone);
+    const payload = buildMusicSourcePayload({
+      source: this.musicEngine.getSource(),
+      theme: this.musicEngine.getThemeId() ?? theme,
+      state: this.desiredState,
+      status: this.generativeMusic.getStatus(),
+    });
+    const signature = JSON.stringify(payload);
+    if (signature === this.lastMusicSourceSignature) return;
+    this.lastMusicSourceSignature = signature;
+    this.lastMusicSourcePayload = payload;
+    EventBus.emit(GameEvents.MUSIC_SOURCE, payload);
+  }
+
+  /** Asks the music server for the take matching the current zone theme + state. */
+  private requestGeneratedMusic(): void {
+    this.generativeMusic.request(musicThemeId(this.desiredZone), this.desiredState);
+    this.emitMusicSource();
   }
 
   /**
@@ -253,6 +333,7 @@ export class AudioManager {
     if (!ctx || !this.musicGain) return;
     this.musicEngine.setZone(ctx, this.musicGain, this.desiredZone, force);
     this.musicEngine.setState(ctx, this.musicGain, this.desiredState);
+    this.requestGeneratedMusic();
     void this.loadZoneMusicBuffers(this.desiredZone, ctx);
   }
 
@@ -421,9 +502,15 @@ export class AudioManager {
 
   private async loadZoneMusicBuffers(zoneId: string, ctx: AudioContext): Promise<void> {
     const requestId = ++this.zoneMusicRequestId;
+    const themeId = musicThemeId(zoneId);
     const keepKeys = new Set(
       AudioManager.MUSIC_STATES.map((state) => `bgm_${zoneId}_${state}`)
     );
+    // Keep the generated takes for this zone's theme too — they are expensive to
+    // regenerate and take minutes to come back (docs/design.md §4.3 cache).
+    if (themeId) {
+      for (const state of AudioManager.MUSIC_STATES) keepKeys.add(generatedBgmKey(themeId, state));
+    }
 
     // Keep only the current zone's music in memory.
     this.loader.releaseMatching((key) => key.startsWith('bgm_') && !keepKeys.has(key));
@@ -443,6 +530,7 @@ export class AudioManager {
     if (!this.ctx || !this.musicGain) return;
 
     this.musicEngine.refresh(this.ctx, this.musicGain);
+    this.emitMusicSource();
   }
 }
 

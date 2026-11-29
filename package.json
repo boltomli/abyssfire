@@ -8,6 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "music-server": "node tools/mrt-music-server/server.mjs",
+    "music-server:mrt": "node tools/mrt-music-server/server.mjs --mrt",
+    "smoke:dist": "node tools/smoke-dist.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {

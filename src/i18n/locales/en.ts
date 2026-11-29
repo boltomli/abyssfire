@@ -1768,6 +1768,11 @@ const en: LocaleData = {
   'ui.hud.targetNone': 'TARGET: none',
   'ui.hud.dodgeReady': 'DODGE [SPACE]',
   'ui.hud.dodgeCooldown': 'DODGE {seconds}s',
+  // Locally generated (Magenta RealTime 2) background music
+  'ui.hud.generatedMusic': 'Generated music',
+  'ui.hud.generatedMusicGenerating': 'Generating score…',
+  'ui.hud.generatedMusicDetail': 'Generated locally · {backend}\n{prompt}',
+  'ui.hud.generatedMusicDetailPending': 'Generating · {backend}\n{prompt}',
 
   // ═══════════════════════════════════════════════════════════════════════
   // UI — Compass directions

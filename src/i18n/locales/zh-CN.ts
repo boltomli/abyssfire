@@ -1713,6 +1713,11 @@ const zhCN: LocaleData = {
   'ui.hud.targetNone': '目标: 无',
   'ui.hud.dodgeReady': '闪避 [SPACE]',
   'ui.hud.dodgeCooldown': '闪避 {seconds}s',
+  // Locally generated (Magenta RealTime 2) background music
+  'ui.hud.generatedMusic': '生成音乐',
+  'ui.hud.generatedMusicGenerating': '配乐生成中…',
+  'ui.hud.generatedMusicDetail': '本地生成 · {backend}\n{prompt}',
+  'ui.hud.generatedMusicDetailPending': '生成中 · {backend}\n{prompt}',
 
   // ═══════════════════════════════════════════════════════════════════════
   // UI — Compass directions

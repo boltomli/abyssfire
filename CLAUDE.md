@@ -111,6 +111,14 @@ Each zone (`src/data/maps/`) defines: tile grid, spawn points, NPC positions, ex
 - Each floor's exit is sealed until its keeper dies (`sealKeeper`: a themed gatekeeper, the mid-boss, or 卡萨诺尔 on the boss floor). Stepping on the open exit offers 3 boons (`BOONS` in `src/data/abyssRun.ts`, `rollBoonOffer`); boons are `Partial<EquipStats>` merged in `ZoneScene.getEquipStats` for the run. Labyrinth monsters never respawn.
 - UI (`src/ui/AbyssRunUI.ts`) only talks through the EventBus contract at the end of `EventBus.ts` (tier picker, boon cards, run HUD, run summary). The summary is emitted after returning to the rift.
 
+### Generated BGM (Magenta RealTime 2 demo)
+- Layer precedence in `MusicEngine`: generated take (`bgm_gen_{theme}_{state}`) → shipped content pack (`bgm_{theme}_{state}`) → procedural score. `getSource()` / `getThemeId()` feed the HUD badge; labyrinth floors share the rift theme (`musicThemeId`).
+- `GenerativeMusicBridge` (owned by `AudioManager`) asks the optional local sidecar for one take per zone theme + music state: `npm run music-server` (instant demo synth) or `npm run music-server:mrt` (real model, warm worker). Generation is **opt-in and off in shipped builds**: no `?mrt` (and no stored `abyssfire_music_server`) ⇒ zero requests, procedural score only; `?mrt` uses `http://127.0.0.1:8787`, `?mrt=http://host:8787` points elsewhere, `?mrt=off` forces it off.
+- CPU RTF ≈ 6.5, so this is "pre-generated/procedural keeps playing, generated take takes over on a crossfade" — never block on music. Every failure (no server, timeout, decode error) leaves the procedural score playing.
+- Prompts come from `MusicPromptComposer` (pure: theme × state × act × threat). The corner chip (`ui/GeneratedMusicBadge`) is driven by the `MUSIC_SOURCE` event and shows only while the *playing* layer is generated (dim chip while a take is still rendering).
+- Desktop build: `tools/mrt-desktop-embed` packages an offline ONNX Runtime sidecar (PyInstaller, fp16 weights, precomputed style tokens, ~813 MB, all gitignored) that speaks the same HTTP contract; `src-tauri/src/lib.rs` starts it when present and kills it on exit, `tauri.sidecar.conf.json` is an opt-in bundle overlay. CPU RTF ≈ 5, so a take renders a ~5 s core and `musical_extend.py` fills the rest with 4–8 varied, seamlessly-looped repeats (20 s take ≈ 32 s wall, effective RTF 1.6). While a new take renders, `MusicEngine` keeps looping the theme's existing take through a slowly opening filter plus a detuned half-buffer offset layer instead of dropping back to the procedural score.
+- Details, acceptance list and upstream [mrt-toolkit](https://github.com/boltomli/mrt-toolkit) feedback: `docs/generated-bgm.md`; sidecar contract: `tools/mrt-music-server/README.md`.
+
 ### Loot System (D2-style)
 Quality tiers: Normal (white) -> Magic (blue, 1-2 affixes) -> Rare (yellow, 3-4) -> Legendary (orange, fixed) -> Set (green). Affixes have tiers 1-5 scaling with zone difficulty.
 
@@ -135,6 +143,7 @@ Quality tiers: Normal (white) -> Magic (blue, 1-2 affixes) -> Rare (yellow, 3-4)
 - Blacksmith forge (`CraftingSystem`): salvage, reforge, upgrade quality, punch sockets
 - Abyss Labyrinth endgame (Zone 6): tier ladder, themed floors, curses, sealed exits, run boons, 卡萨诺尔 boss intro (see Abyss Labyrinth)
 - D2-style loot with affixes, identify scrolls, gem sockets, buyback
+- Locally generated BGM (Magenta RealTime 2 sidecar) with a corner "generated music" badge; procedural score covers until a take lands (see Generated BGM)
 - Equipment (10 slots), inventory, stash panel (stash keeper NPC; homestead warehouse adds slots)
 - Quest system with tracking; NPC shops, dialogue trees, quests
 - Fog of war, minimap, homestead (buildings, pets), achievements

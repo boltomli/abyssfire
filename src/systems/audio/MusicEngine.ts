@@ -18,6 +18,18 @@
 import { AudioLoader } from './AudioLoader';
 import { ScorePlayer, type ScoreSpec } from './ScorePlayer';
 import type { EffectsChainConfig, MusicState, ZoneTheme } from './types';
+import { generatedBgmKey, musicSourceFor, type BgmSource } from './generatedMusic';
+
+/**
+ * Zone id → music theme id. Abyss Labyrinth floors are generated per run and share
+ * the rift's score (and its generated takes). Returns null for a zone with no music.
+ */
+export function musicThemeId(zoneId: string | null | undefined): string | null {
+  if (!zoneId) return null;
+  if (ZONE_THEMES[zoneId]) return zoneId;
+  if (zoneId.startsWith('dungeon_floor_')) return 'abyss_rift';
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Zone theme definitions
@@ -354,6 +366,10 @@ export class MusicEngine {
   private currentZone: string | null = null;
   private currentState: MusicState = 'explore';
   private masterGain: GainNode | null = null;
+  /** Which layer the active set is playing (drives the HUD badge / tests). */
+  private source: BgmSource = 'none';
+  /** Theme id of the active set, when one is playing. */
+  private themeId: string | null = null;
 
   /** Currently playing layer set (fades out during transitions). */
   private activeSet: LayerSet | null = null;
@@ -428,6 +444,9 @@ export class MusicEngine {
       this.masterGain.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
     }
 
+    this.source = 'none';
+    this.themeId = null;
+
     // Clean up effects chain
     this._cleanupEffectsChain();
   }
@@ -435,6 +454,16 @@ export class MusicEngine {
   /** Adjust master volume (0–1). */
   setVolume(v: number): void {
     if (this.masterGain) this.masterGain.gain.value = v;
+  }
+
+  /** Which layer is playing right now: procedural score, content pack, or a generated take. */
+  getSource(): BgmSource {
+    return this.source;
+  }
+
+  /** Theme id of the layer playing right now (null when silent). */
+  getThemeId(): string | null {
+    return this.themeId;
   }
 
   /** Rebuild the current zone + state layers after external buffers finish loading. */
@@ -473,8 +502,10 @@ export class MusicEngine {
     }
 
     // Abyss Labyrinth floors are generated per run; they share the rift's score.
-    const theme = ZONE_THEMES[zoneId] ?? (zoneId.startsWith('dungeon_floor_') ? ZONE_THEMES.abyss_rift : undefined);
+    const theme = ZONE_THEMES[musicThemeId(zoneId) ?? ''];
     if (!theme) {
+      this.source = 'none';
+      this.themeId = null;
       if (oldSet) this._fadeOutAndDestroy(ctx, oldSet, duration);
       return;
     }
@@ -570,6 +601,15 @@ export class MusicEngine {
       timeouts: [],
     };
     set.masterGain.connect(destination);
+
+    // Precedence: generated take → shipped content pack → composed score.
+    this.themeId = theme.id;
+    this.source = musicSourceFor(theme.id, this.currentState, (key) => this.loader.has(key));
+    const generatedKey = generatedBgmKey(theme.id, this.currentState);
+    if (this.loader.has(generatedKey)) {
+      this._buildBufferLayer(ctx, set, generatedKey);
+      return set;
+    }
 
     // Check for external buffer override first.
     const bufferKey = `bgm_${theme.id}_${state}`;

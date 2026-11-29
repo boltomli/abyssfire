@@ -25,3 +25,24 @@ dist-ssr
 
 .superpowers/
 .worktrees/
+
+# Generated music takes (tools/mrt-music-server)
+tools/mrt-music-server/cache/
+
+# tools/smoke-dist.mjs scratch state
+tools/.smoke-profile/
+tools/.smoke-cache/
+
+# tools/mrt-desktop-embed — ONNX model downloads, venvs, bench output
+tools/mrt-desktop-embed/models/
+tools/mrt-desktop-embed/.venv/
+tools/mrt-desktop-embed/.venv-cpu/
+tools/mrt-desktop-embed/bench-report.json
+tools/mrt-desktop-embed/.build/
+tools/mrt-desktop-embed/.pkg/
+tools/mrt-desktop-embed/build/
+tools/mrt-desktop-embed/*.spec
+tools/mrt-desktop-embed/style-tokens.json
+tools/mrt-desktop-embed/cache/
+__pycache__/
+*.pyc

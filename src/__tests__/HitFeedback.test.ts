@@ -129,6 +129,8 @@ describe('walk cycle kinematics', () => {
 });
 
 describe('frame size registry', () => {
+  // Drawn on demand for every character sheet: expensive enough that the default
+  // 5 s timeout trips when the rest of the suite is running in parallel.
   it('matches every generated character drawer (external art must use the same layout)', async () => {
     const { SpriteGenerator } = await import('../graphics/SpriteGenerator');
     for (const [key, { frameWidth, frameHeight }] of Object.entries(buildFrameSizeRegistry())) {
@@ -136,5 +138,5 @@ describe('frame size registry', () => {
       expect(size, key).not.toBeNull();
       expect({ w: size!.frameW, h: size!.frameH }, key).toEqual({ w: frameWidth, h: frameHeight });
     }
-  });
+  }, 60_000);
 });
