@@ -35,6 +35,14 @@ const MOCK_PORT = 8797;
 
 const args = new Set(process.argv.slice(2));
 const skipSelfTest = args.has('--no-self-test');
+const skipBuild = args.has('--no-build');
+
+/** --acemusic-src <path> — build the program from a local checkout. */
+const srcArgIndex = process.argv.indexOf('--acemusic-src');
+const ACEMUSIC_SRC = srcArgIndex >= 0
+  ? process.argv[srcArgIndex + 1]
+  : (process.env.ACEMUSIC_SRC ?? '');
+if (srcArgIndex >= 0 && !ACEMUSIC_SRC) fail('--acemusic-src needs a path to the ACE checkout');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -54,6 +62,33 @@ function findAcemusic() {
     candidates.push(join(process.env.HOME ?? '', '.local', 'share', 'acemusic', name));
   }
   return candidates.find((candidate) => candidate && existsSync(candidate)) ?? null;
+}
+
+/**
+ * Builds the program from a local checkout (Apache-2.0, so it can be bundled).
+ *
+ * The Rust CLI embeds the Python sources and `uv.lock`, so the binary alone
+ * can prepare its own model environment — no Python is shipped.
+ */
+async function buildAcemusic(source) {
+  const name = process.platform === 'win32' ? 'acemusic.exe' : 'acemusic';
+  const target = join(source, 'target', 'release', name);
+  if (skipBuild && existsSync(target)) {
+    console.log(`  · acemusic: reusing ${target}`);
+    return target;
+  }
+  console.log(`  · building acemusic (cargo build --release --locked) in ${source}`);
+  const { spawnSync } = await import('node:child_process');
+  const result = spawnSync('cargo', ['build', '--release', '--locked'], {
+    cwd: source,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  if (result.status !== 0 || !existsSync(target)) {
+    fail(`cargo build failed in ${source} (exit ${result.status}) — the program was not produced`);
+  }
+  console.log(`  · acemusic → ${target}`);
+  return target;
 }
 
 async function dirSize(path) {
@@ -90,12 +125,25 @@ for (const file of ['aceClient.mjs', 'aceService.mjs']) {
 }
 console.log('  · sidecar + ace-music-beds');
 
-// The ACE program (optional — the game works without it and says so).
-const acemusic = findAcemusic();
+// The ACE program: built from the local checkout when one is given,
+// otherwise taken from an existing installation — optional either way
+// (the game works without it and says so).
+let acemusic = null;
+if (ACEMUSIC_SRC) {
+  if (!existsSync(ACEMUSIC_SRC)) fail(`no such ACE checkout: ${ACEMUSIC_SRC}`);
+  acemusic = await buildAcemusic(ACEMUSIC_SRC);
+} else {
+  acemusic = findAcemusic();
+}
 if (acemusic) {
   const target = join(PKG, 'acemusic', process.platform === 'win32' ? 'acemusic.exe' : 'acemusic');
   await cp(acemusic, target);
   console.log(`  · acemusic → ${target}`);
+  // Apache-2.0: the licence travels with the code we redistribute.
+  for (const licence of ['LICENSE']) {
+    const from = ACEMUSIC_SRC ? join(ACEMUSIC_SRC, licence) : null;
+    if (from && existsSync(from)) await cp(from, join(PKG, 'acemusic', 'LICENSE'));
+  }
 } else {
   await writeFile(
     join(PKG, 'acemusic', 'README.txt'),
@@ -104,7 +152,7 @@ if (acemusic) {
       + 'The game then reports “ACE not installed” and keeps playing the shipped beds.\n',
     'utf8',
   );
-  console.log('  · acemusic: not found on this machine (skipped)');
+  console.log('  · acemusic: not found (pass --acemusic-src <checkout> to build it)');
 }
 
 // ── self-test ────────────────────────────────────────────────────────────────

@@ -143,14 +143,15 @@ M3 的代码部分（`tools/ace-desktop-embed/` 脚本 + Tauri 编排）不依�
 | 游戏侧客户端 | `src/systems/audio/aceService.ts` | ✅ 状态解析 + 调用 |
 | 音频面板 | `src/scenes/UIScene.ts` | ✅ 「本地 ACE 服务」一行 + 启动/停止/权重 |
 | Tauri 编排 | `src-tauri/src/lib.rs` | ✅ 起 Node sidecar、注入 localStorage、退出时释放服务 |
-| 打包 | `tools/ace-desktop-embed/package.mjs` | ✅ 暂存 Node+sidecar(+程序)，带自检 |
+| 打包 | `tools/ace-desktop-embed/package.mjs` | ✅ 从本地分支 `cargo build --release` 后暂存 Node+sidecar+程序，带自检 |
 | 测试 | `src/__tests__/AceService.test.ts` | ✅ 编排 + 端点 + 客户端（用替身程序，不需要模型） |
 
 **还没做的**：
 
-1. **真机端到端**：本机没有 ACE（程序与 13 GB 权重都不在），
-   所以「装 → 下模型 → 起服务 → 游戏内出声」只在替身程序上验过；
-   M0/M1 的真实服务就位后重跑一次。
+1. **真机端到端**：本机已有本地 ACE 分支（`D:/exp/ACE-Music-V1-Flash`，`local/lan-entry`），
+   程序已用 `cargo build --release --locked` 编出来并打进内置包；
+   权重正在下到该仓库的 `models/`（8.6 GiB：lm-fp8 + dit + decoder），
+   下完之后还要起 Python 运行时（uv + torch/vLLM）才能真机出声。
 2. **权重下载的进度**：面板现在只显示「下载中」，
    没有百分比（`acemusic download` 的进度要靠解析它的输出）。
 3. **流式（M2）**：PCM 代理还没接进 `AudioLoader`。

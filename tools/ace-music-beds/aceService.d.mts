@@ -26,6 +26,8 @@ export interface AceStatus {
   busy: boolean;
   lmBackend: string | null;
   audioBackend: string | null;
+  /** The last lines the program printed while it was starting. */
+  startLog: string[];
   download: { running: boolean; code: number | null; log: string[] };
 }
 
@@ -47,6 +49,7 @@ export function runCommand(
   options?: { cwd?: string; onStdout?: (chunk: string) => void; onStderr?: (chunk: string) => void },
 ): Promise<{ code: number; stdout: string; stderr: string; spawnError?: boolean }>;
 export function parseAddress(text: string): string | null;
+export function isLocalAddress(url: string): boolean;
 
 export class AceService {
   constructor(options?: AceServiceOptions);
@@ -61,6 +64,6 @@ export class AceService {
   status(): Promise<AceStatus>;
   start(options?: { timeoutMs?: number }): Promise<AceStartResult>;
   stop(): Promise<{ stopped: boolean; code?: number; error?: string; detail?: string }>;
-  hardware(): Promise<{ ok: boolean; text?: string; error?: string }>;
+  hardware(): Promise<{ ok: boolean; text: string; error?: string }>;
   download(options?: { onLog?: (line: string) => void }): Promise<{ started: boolean; error?: string }>;
 }

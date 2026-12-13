@@ -214,3 +214,28 @@ describe('the game-side ACE client', () => {
     expect(await client.status()).toBeNull();
   });
 });
+
+// The real program, when this machine has one built (ACEMUSIC_BIN points at
+// it). Skipped otherwise, so the suite stays green without a build.
+const REAL_BINARY = process.env.ACEMUSIC_BIN ?? '';
+
+describe.skipIf(!REAL_BINARY)('the real acemusic program', () => {
+  const service = new AceService({ binary: REAL_BINARY });
+
+  it('is found and answers', async () => {
+    expect(service.locate()).toBe(REAL_BINARY);
+    const status = await service.status();
+    expect(status.installed).toBe(true);
+    expect(status.binary).toBe(REAL_BINARY);
+  }, 60_000);
+
+  it('reports the hardware it would use', async () => {
+    const hardware = await service.hardware();
+    expect(hardware.ok).toBe(true);
+    expect(hardware.text.length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('finds no service when none runs', async () => {
+    expect(await service.address()).toBeNull();
+  }, 60_000);
+});

@@ -230,6 +230,9 @@ export class AceService {
       busy: probe.busy ?? false,
       lmBackend: probe.lmBackend ?? null,
       audioBackend: probe.audioBackend ?? null,
+      // The last lines the program printed (it reports the runtime setup and
+      // the model loading there), so the panel can show what is happening.
+      startLog: this.startLog.slice(-8),
       download: { running: this.downloadState.running, code: this.downloadState.code, log: this.downloadState.log.slice(-8) },
     };
   }

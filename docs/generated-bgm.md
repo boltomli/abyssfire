@@ -374,9 +374,12 @@ Tauri shell (src-tauri/src/lib.rs)
 - **不开放网络**：ACE 服务只听 127.0.0.1。
 - **游戏内可见**：音频设置里多一行「本地 ACE 服务」，显示状态并提供
   **启动 / 停止 / 权重** 三个按钮（走 sidecar 的 `/ace/*`）。
-- **打包**：`npm run music:pkg:ace`（`tools/ace-desktop-embed/`）暂存 Node 运行时 + sidecar +
-  可选的 `acemusic` 程序；Tauri 用 `src-tauri/tauri.ace.conf.json` 这个 overlay 把它们当资源带上。
-  权重不进包，首启下载。
+- **打包**：`npm run music:pkg:ace -- --acemusic-src <本地仓库>`（`tools/ace-desktop-embed/`）
+  会用 `cargo build --release --locked` 编出 `acemusic`（Rust，Apache-2.0，可再分发），
+  连同 Node 运行时 + sidecar 一起暂存；Tauri 用 `src-tauri/tauri.ace.conf.json` 这个 overlay
+  把它们当资源带上。权重不进包，首启下载。
+- **代理坑**：Windows 上 `acemusic download` 读系统代理；若代理对大文件很慢，
+  下载会停在 0%（302 之后的 CDN 主机也走代理）。用 `NO_PROXY` 把 HF 域名放行即可。
 
 详见 `docs/plans/2026-12-13-ace-builtin.md`。
 

@@ -21,12 +21,36 @@ Magenta RealTime 内嵌方案（`tools/mrt-desktop-embed/` + `src-tauri/src/lib.
 ## 用法
 
 ```bash
-npm run music:pkg:ace          # 打包 + 自检
+# 从本地 ACE 仓库直接编译并打包（程序本体进安装包）
+npm run music:pkg:ace -- --acemusic-src D:/exp/ACE-Music-V1-Flash
+
+# 或用本机已装好的程序
+npm run music:pkg:ace
+
 npm run tauri build -- --config src-tauri/tauri.ace.conf.json
 ```
 
+`--acemusic-src` 会在那个仓库里跑 `cargo build --release --locked`（Rust CLI 是 Apache-2.0，
+可再分发），把 `target/release/acemusic.exe` 打进 `.pkg/acemusic/`，并附上它的 LICENSE。
+程序自带 Python 源码与 `uv.lock`，所以**不需要**把 Python 一起打包。
+
 自检会用 `src/__tests__/fixtures/fake-acemusic.mjs` 这个替身程序（真程序要 13 GB 模型），
 把打包出来的 sidecar 跑一遍：找到程序 → 起服务 → 服务就绪 → 停服务。
+
+## 网络：代理会拖垮下载
+
+`acemusic download` 在 Windows 上会读**系统代理**（`HKCU\...\Internet Settings`）。
+如果这台机器的代理对大文件很慢（实测 14 KB/s，直连 12 MB/s），下载会像卡死一样停在 0%——
+因为 302 之后的 CDN 主机（`cas-bridge.xethub.hf.co`）也走代理。
+
+绕过办法（只对 HF 相关域名直连，其余仍走代理）：
+
+```powershell
+$env:HTTPS_PROXY='http://127.0.0.1:7890'
+$env:NO_PROXY='hf-mirror.com,huggingface.co,cas-bridge.xethub.hf.co,xethub.hf.co,cdn-lfs.hf.co'
+```
+
+（`HF_ENDPOINT=https://hf-mirror.com` 时 hf-mirror 本身直连即可。）
 
 ## 装什么 / 不装什么
 

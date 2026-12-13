@@ -5391,6 +5391,10 @@ export class UIScene extends Phaser.Scene {
         aceStatus.setText(port ? t('ui.audio.aceRunning', { port }) : t('ui.audio.aceRunningNoPort'));
       } else if (status.readiness === 'loading') {
         aceStatus.setText(t('ui.audio.aceLoading'));
+      } else if (status.startLog.length > 0) {
+        // The program reports the runtime setup and the model loading there.
+        const line = status.startLog[status.startLog.length - 1];
+        aceStatus.setText(line.length > 12 ? line.slice(0, 12) + '…' : line);
       } else if (!status.installed) {
         aceStatus.setText(t('ui.audio.aceNotInstalled'));
       } else {

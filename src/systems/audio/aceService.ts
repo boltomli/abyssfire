@@ -33,6 +33,8 @@ export interface AceServiceStatus {
   busy: boolean;
   lmBackend: string | null;
   audioBackend: string | null;
+  /** What the program printed while it was starting (runtime setup, loading). */
+  startLog: string[];
   download: AceServiceDownload;
 }
 
@@ -70,9 +72,10 @@ function asNumber(value: unknown): number | null {
 export function parseAceStatus(payload: unknown): AceServiceStatus {
   const record = asRecord(payload);
   const download = asRecord(record.download);
-  const log = Array.isArray(download.log)
-    ? download.log.filter((line): line is string => typeof line === 'string')
-    : [];
+  const lines = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((line): line is string => typeof line === 'string') : [];
+  const log = lines(download.log);
+  const startLog = lines(record.startLog);
   return {
     installed: asBool(record.installed),
     binary: asString(record.binary),
@@ -82,6 +85,7 @@ export function parseAceStatus(payload: unknown): AceServiceStatus {
     busy: asBool(record.busy),
     lmBackend: asString(record.lmBackend),
     audioBackend: asString(record.audioBackend),
+    startLog,
     download: {
       running: asBool(download.running),
       code: asNumber(download.code),
@@ -122,29 +126,33 @@ export class AceServiceClient {
   }
 
   async status(): Promise<AceServiceStatus | null> {
-    const payload = await this.request('/ace/status', undefined);
+    const payload = await this.request('/ace/status', undefined, this.timeoutMs);
     return payload === null ? null : parseAceStatus(payload);
   }
 
   async hardware(): Promise<AceHardware | null> {
-    const payload = await this.request('/ace/hardware', undefined);
+    const payload = await this.request('/ace/hardware', undefined, 30_000);
     if (payload === null) return null;
     const record = asRecord(payload);
     return { ok: asBool(record.ok), text: asString(record.text) ?? '' };
   }
 
+  /**
+   * Starts the service. This one is slow: the program prepares its runtime
+   * and loads the models first, which takes minutes on a fresh machine.
+   */
   async start(): Promise<AceServiceAction | null> {
-    const payload = await this.request('/ace/start', { method: 'POST' });
+    const payload = await this.request('/ace/start', { method: 'POST' }, 10 * 60_000);
     return payload === null ? null : this.parseAction(payload);
   }
 
   async stop(): Promise<AceServiceAction | null> {
-    const payload = await this.request('/ace/stop', { method: 'POST' });
+    const payload = await this.request('/ace/stop', { method: 'POST' }, 60_000);
     return payload === null ? null : this.parseAction(payload);
   }
 
   async download(): Promise<AceServiceAction | null> {
-    const payload = await this.request('/ace/download', { method: 'POST' });
+    const payload = await this.request('/ace/download', { method: 'POST' }, this.timeoutMs);
     return payload === null ? null : this.parseAction(payload);
   }
 
@@ -163,11 +171,11 @@ export class AceServiceClient {
     return action;
   }
 
-  private async request(path: string, init: RequestInit | undefined): Promise<unknown | null> {
+  private async request(path: string, init: RequestInit | undefined, timeoutMs: number): Promise<unknown | null> {
     const doFetch = this.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
     if (!doFetch || !this.serverUrl) return null;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await doFetch(`${this.serverUrl}${path}`, { ...init, signal: controller.signal });
       if (!response.ok) return null;
