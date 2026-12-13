@@ -96,6 +96,7 @@ const en: LocaleData = {
   'menu.creditsPanel.tileArt.license': 'License: Creative Commons Zero (CC0)',
   'menu.creditsPanel.bgm': 'Background Music',
   'menu.creditsPanel.bgm.source': 'All from OpenGameArt.org',
+  'menu.creditsPanel.bgm.ace': 'Some music is generated locally with ACE Music v1 Flash',
   'menu.creditsPanel.engine': 'Game Engine',
 
   // ─── Menu Scene — Difficulty Selector ───

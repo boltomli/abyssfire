@@ -50,6 +50,7 @@ import {
   barFrameTexture, barFillTexture, barTicksTexture, qualityHex, qualityNum, UI_COLORS,
   UiButton, type ButtonOptions, type CardStyle,
 } from '../ui/UiKit';
+import { addExternalLink } from '../ui/ExternalLink';
 import { getItemDisplayName, getItemBaseName, getItemBaseDesc, getAffixName, getStatLabel, isStatPercent, getQualityLabel, getSetName, getSetBonusDesc, getClassName, getDirection as getLocalizedDirection, getSkillName, getSkillDesc, getSkillTreeName, getDamageTypeName, getQuestName, getQuestDesc, getZoneName, getMercenaryName, getMercenaryDesc, getMercenaryTypeLabel, getBuildingName, getBuildingDesc, getPetName, getPetDesc, getAchievementName, getAchievementDesc, getAchievementTitle, getLoreName, getLoreText, getNpcName, getQuestTargetName, getPetStatLabel } from '../i18n/gameAccessors';
 import { applyScreenCamera } from '../rendering/RenderScalePhaser';
 import { buildHomesteadPanel } from '../ui/HomesteadPanel';
@@ -5240,7 +5241,7 @@ export class UIScene extends Phaser.Scene {
       return;
     }
     this.closeAllPanels();
-    const pw = px(420), ph = px(200), panelX = (W - pw) / 2, panelY = (H - ph) / 2;
+    const pw = px(420), ph = px(208), panelX = (W - pw) / 2, panelY = (H - ph) / 2;
     this.audioPanel = this.add.container(panelX, panelY).setDepth(PANEL_STYLE.depth.panel);
     this.animatePanelOpen(this.audioPanel);
     this.audioPanel.add(this.createPanelBg(pw, ph));
@@ -5328,6 +5329,16 @@ export class UIScene extends Phaser.Scene {
       );
       this.audioPanel!.add(button);
     });
+
+    // Licence attribution: the ACE pack is generated with ACE Music v1 Flash.
+    this.audioPanel.add(addExternalLink(
+      this,
+      labelX,
+      px(176),
+      'ACE Music',
+      'https://acemusic.ai',
+      { fontSize: 10, color: '#8aa8c8' },
+    ));
 
     // Close button
     this.audioPanel.add(this.createPanelCloseBtn(pw, () => {

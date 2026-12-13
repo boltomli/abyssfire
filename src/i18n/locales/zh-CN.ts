@@ -96,6 +96,7 @@ const zhCN: LocaleData = {
   'menu.creditsPanel.tileArt.license': '许可: Creative Commons Zero (CC0)',
   'menu.creditsPanel.bgm': '背景音乐',
   'menu.creditsPanel.bgm.source': '全部来自 OpenGameArt.org',
+  'menu.creditsPanel.bgm.ace': '部分背景音乐由 ACE Music v1 Flash 在本机生成',
   'menu.creditsPanel.engine': '游戏引擎',
 
   // ─── Menu Scene — Difficulty Selector ───

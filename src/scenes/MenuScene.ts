@@ -14,6 +14,7 @@ import { t, setLocale, getLocale } from '../i18n';
 import { getZoneName } from '../i18n/gameAccessors';
 import { AllClasses } from '../data/classes';
 import { addFrame, addButton, addDivider, addTitleFlourishes, UI_COLORS, type UiButton, type ButtonVariant } from '../ui/UiKit';
+import { addExternalLink } from '../ui/ExternalLink';
 import { applyScreenCamera } from '../rendering/RenderScalePhaser';
 import { JUKEBOX_TRACKS } from '../data/musicJukebox';
 
@@ -1126,6 +1127,23 @@ export class MenuScene extends Phaser.Scene {
       }).setOrigin(0, 0.5));
       y += px(18);
     }
+
+    // ACE Music attribution: the licence asks every product that ships
+    // material generated with the model to show the name, linked to acemusic.ai,
+    // on the credits page.
+    this.creditsContainer.add(addExternalLink(
+      this,
+      innerLeft + px(8),
+      y,
+      'ACE Music',
+      'https://acemusic.ai',
+      { fontSize: 12, color: '#d4a84b' },
+    ));
+    y += px(22);
+    this.creditsContainer.add(this.add.text(innerLeft + px(16), y, t('menu.creditsPanel.bgm.ace'), {
+      fontSize: fs(10), color: '#888880', fontFamily: '"Noto Sans SC", sans-serif',
+    }).setOrigin(0, 0.5));
+    y += px(20);
 
     y += px(8);
 
