@@ -46,3 +46,6 @@ tools/mrt-desktop-embed/style-tokens.json
 tools/mrt-desktop-embed/cache/
 __pycache__/
 *.pyc
+
+# tools/ace-desktop-embed — the staged built-in form (node runtime + sidecar)
+tools/ace-desktop-embed/.pkg/

@@ -1914,6 +1914,18 @@ const zhCN: LocaleData = {
   'ui.audio.bgmSourceMrt': '随包片段',
   'ui.audio.bgmSourceAce': 'ACE Music',
   'ui.audio.bgmSourceMissing': '(未构建)',
+  'ui.audio.aceService': '本地 ACE 服务',
+  'ui.audio.aceNoServer': '未连接服务',
+  'ui.audio.aceNotInstalled': '未安装',
+  'ui.audio.aceStopped': '已停止',
+  'ui.audio.aceRunning': '运行中 :{port}',
+  'ui.audio.aceRunningNoPort': '运行中',
+  'ui.audio.aceLoading': '加载中',
+  'ui.audio.aceStarting': '启动中',
+  'ui.audio.aceDownloading': '下载中',
+  'ui.audio.aceStart': '启动',
+  'ui.audio.aceStop': '停止',
+  'ui.audio.aceWeights': '权重',
 
   // ═══════════════════════════════════════════════════════════════════════
   // UI — Mini-Boss Dialogue

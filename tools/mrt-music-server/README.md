@@ -36,6 +36,16 @@ http://localhost:5173/abyssfire/?mrt=off            # force off (overrides stora
 | GET | `/status` | queue + cache snapshot |
 | GET | `/` | small prompt → wav test page |
 
+With the `ace` backend it also exposes the local ACE service:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/ace/status` | is the `acemusic` program installed, is the service up |
+| GET | `/ace/hardware` | the plan the service would pick for this machine |
+| POST | `/ace/start` | start the service (the models load in the background) |
+| POST | `/ace/stop` | stop it (releases the models) |
+| POST | `/ace/download` | fetch the model weights (13 GB; never shipped) |
+
 Takes are cached by `sha1(backend|model|duration|prompt)` in `cache/` with an
 `index.json`, so a repeated state costs nothing.
 
@@ -73,6 +83,13 @@ Takes are cached by `sha1(backend|model|duration|prompt)` in `cache/` with an
   stopped and the partial render is kept, so one complete generation stays under
   three minutes; streaming through the same service is unlimited (it does not go
   through this sidecar). See `docs/generated-bgm.md` §11.
+
+  When `ACE_URL` points at **this machine**, the sidecar also manages the service
+  itself (`ACE_AUTOSTART`, default on for a local address): it finds the
+  `acemusic` program, starts it, waits for `readiness=ready` and remembers the
+  port in use (23765, or the next free one up to 23784). The orchestration lives in
+  `tools/ace-music-beds/aceService.mjs`; the built-in desktop form is described in
+  `docs/plans/2026-12-13-ace-builtin.md`.
 
 ## Reality check
 

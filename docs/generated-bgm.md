@@ -342,7 +342,45 @@ npm run music:beds:ace -- --url https://mac.local:23767 --password <密码> --in
   （一条 60 s 立体声 bed 解码后约 23 MB）。
 - 角标会区分引擎：`♪ 生成音乐` / `♪ ACE 生成音乐`（点开可看 backend 与 caption）。
 
-### 11.5 实时补片（sidecar）
+### 11.5 内置形态：游戏自己管 ACE（M3）
+
+局域网/公网形态都要求玩家自己有跑着 ACE 的机器。**内置形态**让游戏自己编排这个服务，
+形态对齐既有的 MRT 内嵌方案（`tools/mrt-desktop-embed/` + `src-tauri/src/lib.rs`）：
+
+```
+Tauri shell (src-tauri/src/lib.rs)
+  ├─ starts sidecar (node server.mjs --ace)   127.0.0.1:8787   ← 游戏的 HTTP 契约不变
+  ├─ sidecar starts acemusic service           127.0.0.1:23765  ← 模型常驻
+  ├─ sets localStorage.abyssfire_music_server = http://127.0.0.1:8787
+  │        localStorage.abyssfire_bgm_pack    = ace
+  └─ on exit: POST /ace/stop → 再杀 sidecar（模型随即释放）
+```
+
+我们**不自研安装器**，而是编排官方 CLI（`acemusic hardware|download|service start|stop|ps`）：
+
+| 步骤 | 谁来做 | 工具侧落点 |
+| --- | --- | --- |
+| 找程序 | `tools/ace-music-beds/aceService.mjs` 的 `locate()` | 安装目录 / `ACEMUSIC_BIN` / PATH |
+| 探硬件 | `acemusic hardware` | `GET /ace/hardware` |
+| 下权重 | `acemusic download`（13 GB，不进包） | `POST /ace/download` |
+| 起服务并等 `readiness=ready` | `acemusic service start` | `POST /ace/start` |
+| 停服务（释放模型） | `acemusic service stop` | `POST /ace/stop` |
+
+要点：
+
+- **端口不写死**：服务被占时顺延到 23784，地址用 `acemusic ps` 取，sidecar 生成前会重新解析。
+- **启动不阻塞**：`service start` 会阻塞到服务就绪（模型加载以分钟计），所以它在后台跑，
+  sidecar 轮询 `/api/info` 直到 `readiness=ready`。
+- **不开放网络**：ACE 服务只听 127.0.0.1。
+- **游戏内可见**：音频设置里多一行「本地 ACE 服务」，显示状态并提供
+  **启动 / 停止 / 权重** 三个按钮（走 sidecar 的 `/ace/*`）。
+- **打包**：`npm run music:pkg:ace`（`tools/ace-desktop-embed/`）暂存 Node 运行时 + sidecar +
+  可选的 `acemusic` 程序；Tauri 用 `src-tauri/tauri.ace.conf.json` 这个 overlay 把它们当资源带上。
+  权重不进包，首启下载。
+
+详见 `docs/plans/2026-12-13-ace-builtin.md`。
+
+### 11.6 实时补片（sidecar）
 
 同一个 sidecar 加一个后端即可，游戏的 HTTP 契约完全不变：
 
@@ -362,7 +400,7 @@ ACE_URL=https://mac.local:23767 ACE_PASSWORD=<密码> ACE_INSECURE=1 npm run mus
 生成的片段落在 `tools/mrt-music-server/cache/`，键和随包 bed 一样（`bgm_gen_ace_*`），
 所以实时片段会直接顶掉当前 pack 的 bed。
 
-### 11.6 流式（第 ③ 阶段，接口已留）
+### 11.7 流式（第 ③ 阶段，接口已留）
 
 ```ts
 // tools/ace-music-beds/aceClient.mjs —— 取一段 32-bit float 立体声采样（≤ 32 s / 次）
@@ -375,11 +413,14 @@ const pcm = await fetchPcm(config, sessionId, startFrame, endFrame);
 接进游戏还需要：sidecar 暴露一段 PCM 代理 + `AudioLoader` 支持「边解码边续写」的缓冲区，
 以及一个把流式层接到 `MusicEngine` 过渡里的开关。这是下一阶段的工作，本节只固定接口。
 
-### 11.7 验证
+### 11.8 验证
 
 - `src/__tests__/AceBeds.test.ts`：主题表与游戏注册表一致、两套包的键空间与选择规则、
   ACE 客户端（渲染 / 超预算截断 / 局域网 cookie）、bed 生产脚本（小节对齐 + manifest）。
+- `src/__tests__/AceService.test.ts`：内置编排（找程序 / 起停服务 / 探硬件 / 下权重）、
+  sidecar 的 `/ace/*` 端点、游戏侧客户端的解析与调用。
 - `tools/ace-music-beds/mock_ace_service.mjs`：不装模型也能跑通整条链路
   （`npm run music:beds:ace:mock` 起一个假服务，再把 `--url` 指过去）。
+- `npm run music:pkg:ace`：打包内置形态并自检（用替身程序，不需要模型）。
 - 真实 ACE 服务的端到端（`npm run music:beds:ace`）需要本机/局域网有一台跑着 ACE 的机器；
   本仓库当前**没有**随包 ACE bed —— 生成它需要 ACE 服务在场。

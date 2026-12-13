@@ -89,7 +89,7 @@ ACE 仓库的 CLI 已经把这件事做完（`acemusic download` / `service star
 | **M0 局域网跑通**（形态 A） | 用局域网那台 ACE + `lan-serve.py`，Windows 侧 `ACE_URL=https://<host>:23767 ACE_PASSWORD=… ACE_INSECURE=1` 跑 `npm run music:beds:ace` | 产出 14 条真实 ACE bed（60 s、按小节对齐），manifest 的 bpm 与场景一致 |
 | **M1 公网跑通**（形态 B） | 公网主机跑 ACE 或 LAN 入口（真证书），sidecar 指向它 | 远程补片成功、预算内返回、缓存命中 |
 | **M2 流式接入** | sidecar 加 PCM 代理（`/api/sessions/{id}/pcm`）→ `AudioLoader` 可续写缓冲 → `MusicEngine` 流式层 | 生成中就能听到（ACE 在 GPU 上比播放更快），**流式不套 3 分钟预算** |
-| **M3 内置编排** | `tools/ace-desktop-embed/`（安装/下载/自检脚本）+`src-tauri/src/lib.rs` 拉起 ACE 服务与 sidecar + 音频设置里的「安装 ACE 音乐」向导 | 全新 Windows 机器：装 → 下模型 → 起服务 → 游戏内切到 ACE 并出声 |
+| **M3 内置编排** | `tools/ace-desktop-embed/`（打包/自检脚本）+ `tools/ace-music-beds/aceService.mjs`（编排官方 CLI）+ `src-tauri/src/lib.rs` 拉起 ACE 服务与 sidecar + 音频设置里的「本地 ACE 服务」一行 | 全新 Windows 机器：装 → 下模型 → 起服务 → 游戏内切到 ACE 并出声 |
 | **M4 发行** | 真实 ACE bed 随包、归属文案到位、许可文件入库 | `npm test` / `smoke:dist` / 归属文案检查全绿 |
 
 M2 之后，「一次完整生成 < 3 分钟」这条约束只作用于**补片**（要整段文件、缓存、按预算截断）；
@@ -133,3 +133,24 @@ curl -k -H 'cookie: acemusic_lan=<token>' https://<host>:23767/api/info
 
 M3 的代码部分（`tools/ace-desktop-embed/` 脚本 + Tauri 编排）不依赖真实模型，
 可以先用 `tools/ace-music-beds/mock_ace_service.mjs` 做端到端联调，等 M0/M1 的真实服务就位再换过去。
+
+## 8. 进度（M3 已落地）
+
+| 组件 | 文件 | 状态 |
+| --- | --- | --- |
+| 服务编排 | `tools/ace-music-beds/aceService.mjs` | ✅ 找程序 / 探状态 / 起停 / 探硬件 / 下权重 |
+| sidecar 端点 | `tools/mrt-music-server/server.mjs` | ✅ `/ace/{status,hardware,start,stop,download}` |
+| 游戏侧客户端 | `src/systems/audio/aceService.ts` | ✅ 状态解析 + 调用 |
+| 音频面板 | `src/scenes/UIScene.ts` | ✅ 「本地 ACE 服务」一行 + 启动/停止/权重 |
+| Tauri 编排 | `src-tauri/src/lib.rs` | ✅ 起 Node sidecar、注入 localStorage、退出时释放服务 |
+| 打包 | `tools/ace-desktop-embed/package.mjs` | ✅ 暂存 Node+sidecar(+程序)，带自检 |
+| 测试 | `src/__tests__/AceService.test.ts` | ✅ 编排 + 端点 + 客户端（用替身程序，不需要模型） |
+
+**还没做的**：
+
+1. **真机端到端**：本机没有 ACE（程序与 13 GB 权重都不在），
+   所以「装 → 下模型 → 起服务 → 游戏内出声」只在替身程序上验过；
+   M0/M1 的真实服务就位后重跑一次。
+2. **权重下载的进度**：面板现在只显示「下载中」，
+   没有百分比（`acemusic download` 的进度要靠解析它的输出）。
+3. **流式（M2）**：PCM 代理还没接进 `AudioLoader`。

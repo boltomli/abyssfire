@@ -13,6 +13,7 @@ import { getSkillManaCost, getSkillCooldown, getSkillDamageMultiplier, getSkillB
 import { NPCDefinitions } from '../data/npcs';
 import { audioManager } from '../systems/audio/AudioManager';
 import { BED_PACKS, bedPackAvailable } from '../systems/audio/bedPacks';
+import type { AceServiceStatus } from '../systems/audio/aceService';
 import type { BedPackId } from '../systems/audio/generatedMusic';
 import type { Player } from '../entities/Player';
 import type { ZoneScene } from './ZoneScene';
@@ -317,6 +318,8 @@ export class UIScene extends Phaser.Scene {
   private contextPopup: Phaser.GameObjects.Container | null = null;
   private audioPanel: Phaser.GameObjects.Container | null = null;
   private audioPanelInputCleanup: Array<() => void> = [];
+  /** Polls the local ACE service while the audio panel is open. */
+  private acePanelTimer: Phaser.Time.TimerEvent | null = null;
   private companionPanel: Phaser.GameObjects.Container | null = null;
   private socketPanel: Phaser.GameObjects.Container | null = null;
   private socketPanelSlot: string | null = null;
@@ -958,6 +961,10 @@ export class UIScene extends Phaser.Scene {
   private cleanupAudioPanelInputHandlers(): void {
     for (const cleanup of this.audioPanelInputCleanup) cleanup();
     this.audioPanelInputCleanup = [];
+    if (this.acePanelTimer) {
+      this.acePanelTimer.remove(false);
+      this.acePanelTimer = null;
+    }
   }
 
   private updateLogDisplay(): void {
@@ -5241,7 +5248,7 @@ export class UIScene extends Phaser.Scene {
       return;
     }
     this.closeAllPanels();
-    const pw = px(420), ph = px(208), panelX = (W - pw) / 2, panelY = (H - ph) / 2;
+    const pw = px(420), ph = px(252), panelX = (W - pw) / 2, panelY = (H - ph) / 2;
     this.audioPanel = this.add.container(panelX, panelY).setDepth(PANEL_STYLE.depth.panel);
     this.animatePanelOpen(this.audioPanel);
     this.audioPanel.add(this.createPanelBg(pw, ph));
@@ -5330,11 +5337,87 @@ export class UIScene extends Phaser.Scene {
       this.audioPanel!.add(button);
     });
 
+    // The local ACE service — the built-in second generator. The game asks
+    // the music sidecar (which owns the service) for its state; the buttons
+    // start it, stop it or fetch the model weights.
+    const aceY = px(186);
+    this.audioPanel.add(this.add.text(labelX, aceY, t('ui.audio.aceService'), {
+      fontSize: fs(13), color: UI_COLORS.text, fontFamily: FONT, fontStyle: 'bold',
+    }).setOrigin(0, 0.5));
+    // The label is wider than the slider column, so the state text starts
+    // after it — otherwise "本地 ACE 服务" and the state overlap.
+    const aceStatus = this.add.text(px(120), aceY, t('ui.audio.aceNoServer'), {
+      fontSize: fs(11), color: UI_COLORS.textSoft, fontFamily: FONT,
+    }).setOrigin(0, 0.5);
+    this.audioPanel.add(aceStatus);
+
+    const ace = audioManager.getAceService();
+    const aceBtnW = px(56);
+    const aceBtnGap = px(4);
+    const aceBtnY = aceY;
+    const aceBtnX = (index: number): number =>
+      pw - px(20) - aceBtnW + index * -(aceBtnW + aceBtnGap) + aceBtnW / 2;
+
+    const aceStart = this.makeButton(aceBtnX(2), aceBtnY, aceBtnW, px(24), t('ui.audio.aceStart'), () => {
+      // Starting loads the models, which takes minutes: the status line and
+      // the poll below show the progress instead of blocking the panel.
+      aceStatus.setText(t('ui.audio.aceStarting'));
+      void ace.start().then(() => { void ace.status().then(applyAceStatus); });
+    }, { fontSize: 11 });
+    const aceStop = this.makeButton(aceBtnX(1), aceBtnY, aceBtnW, px(24), t('ui.audio.aceStop'), () => {
+      void ace.stop().then(() => { void ace.status().then(applyAceStatus); });
+    }, { fontSize: 11, disabled: true });
+    const aceWeights = this.makeButton(aceBtnX(0), aceBtnY, aceBtnW, px(24), t('ui.audio.aceWeights'), () => {
+      aceStatus.setText(t('ui.audio.aceDownloading'));
+      void ace.download().then(() => { void ace.status().then(applyAceStatus); });
+    }, { fontSize: 11, disabled: true });
+    this.audioPanel.add([aceStart, aceStop, aceWeights]);
+
+    /** Paints the service state and enables the buttons that make sense. */
+    const applyAceStatus = (status: AceServiceStatus | null): void => {
+      if (!aceStatus.active) return;
+      if (!status) {
+        aceStatus.setText(t('ui.audio.aceNoServer'));
+        aceStatus.setColor(UI_COLORS.textSoft);
+        aceStart.setEnabled(false);
+        aceStop.setEnabled(false);
+        aceWeights.setEnabled(false);
+        return;
+      }
+      if (status.download.running) {
+        aceStatus.setText(t('ui.audio.aceDownloading'));
+      } else if (status.reachable) {
+        const port = status.address ? status.address.replace(/^https?:\/\/[^:]+:/, '') : '';
+        aceStatus.setText(port ? t('ui.audio.aceRunning', { port }) : t('ui.audio.aceRunningNoPort'));
+      } else if (status.readiness === 'loading') {
+        aceStatus.setText(t('ui.audio.aceLoading'));
+      } else if (!status.installed) {
+        aceStatus.setText(t('ui.audio.aceNotInstalled'));
+      } else {
+        aceStatus.setText(t('ui.audio.aceStopped'));
+      }
+      aceStatus.setColor(status.reachable ? '#a8f090' : UI_COLORS.textSoft);
+      aceStart.setEnabled(status.installed && !status.reachable);
+      aceStop.setEnabled(status.reachable);
+      aceWeights.setEnabled(status.installed && !status.download.running);
+    };
+
+    if (ace.available) {
+      void ace.status().then(applyAceStatus);
+      this.acePanelTimer = this.time.addEvent({
+        delay: 2000,
+        loop: true,
+        callback: () => { void ace.status().then(applyAceStatus); },
+      });
+    } else {
+      applyAceStatus(null);
+    }
+
     // Licence attribution: the ACE pack is generated with ACE Music v1 Flash.
     this.audioPanel.add(addExternalLink(
       this,
       labelX,
-      px(176),
+      px(216),
       'ACE Music',
       'https://acemusic.ai',
       { fontSize: 10, color: '#8aa8c8' },

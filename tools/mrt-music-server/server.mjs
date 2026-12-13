@@ -51,6 +51,7 @@ import {
   renderTake,
   resolveAceConfig,
 } from '../ace-music-beds/aceClient.mjs';
+import { AceService } from '../ace-music-beds/aceService.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -75,6 +76,14 @@ const ACE_COOKIE = process.env.ACE_COOKIE ?? '';
 const ACE_INSECURE = /^(1|true|yes)$/i.test(process.env.ACE_INSECURE ?? '');
 /** Wall-clock budget for one complete take; the partial render is kept. */
 const ACE_BUDGET_MS = Number(process.env.ACE_BUDGET_MS ?? DEFAULT_BUDGET_MS);
+/** The service we manage ourselves (a LAN or public address is somebody else's). */
+const ACE_URL_IS_LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(ACE_URL);
+/** Start the local service on demand when a take is asked for. */
+const ACE_AUTOSTART = process.env.ACE_AUTOSTART === undefined
+  ? ACE_URL_IS_LOCAL
+  : /^(1|true|yes)$/i.test(process.env.ACE_AUTOSTART);
+/** How long to wait for the service to come up. */
+const ACE_START_TIMEOUT_MS = Number(process.env.ACE_START_TIMEOUT_MS ?? 180_000);
 const CACHE_DIR = resolve(process.env.MRT_CACHE_DIR ?? join(HERE, 'cache'));
 const TOOLKIT_DIR = resolve(process.env.MRT_TOOLKIT ?? join(HERE, '..', '..', '..', 'mrt-toolkit'));
 const PYTHON = process.env.MRT_PYTHON
@@ -368,18 +377,35 @@ function writeWavHeader(buffer, frames, sampleRate) {
 
 /** ----- ace backend: the local ACE Music V1 Flash service ------------------------ */
 
-let aceConnection = null;
+/** Client per address: the service moves to the next free port when 23765 is taken. */
+const aceConnections = new Map();
 
-function aceClient() {
-  if (!aceConnection) {
-    aceConnection = resolveAceConfig({
-      url: ACE_URL,
+/** The address the service actually answers on, once it is known. */
+let aceLiveAddress = null;
+
+/**
+ * The local ACE service: where the program is, whether it answers, and how to
+ * start it (the built-in form, docs/plans/2026-12-13-ace-builtin.md).
+ */
+const aceService = new AceService({
+  binary: process.env.ACEMUSIC_BIN ?? null,
+  url: ACE_URL,
+  password: ACE_PASSWORD,
+  cookie: ACE_COOKIE,
+  insecure: ACE_INSECURE,
+});
+
+function aceClient(address = ACE_URL) {
+  const key = address ?? '';
+  if (!aceConnections.has(key)) {
+    aceConnections.set(key, resolveAceConfig({
+      url: address,
       password: ACE_PASSWORD,
       cookie: ACE_COOKIE,
       insecure: ACE_INSECURE,
-    });
+    }));
   }
-  return aceConnection;
+  return aceConnections.get(key);
 }
 
 /** A stable seed per take, so even a cache miss reproduces the same music. */
@@ -397,7 +423,9 @@ function seedFor(hash) {
  * limit — that path does not go through this sidecar.)
  */
 async function generateWithAce({ prompt, durationS, out, job, hash }) {
-  const take = await renderTake(aceClient(), {
+  const address = await ensureAceService();
+  if (!address) throw new Error('the ACE service is not available');
+  const take = await renderTake(aceClient(address), {
     caption: prompt,
     durationS,
     seed: seedFor(hash),
@@ -412,6 +440,43 @@ async function generateWithAce({ prompt, durationS, out, job, hash }) {
     );
   }
   return { backend: 'ace-music-v1-flash' };
+}
+
+/**
+ * Makes sure the service answers before a take is asked for.
+ *
+ * When the sidecar manages a local service it starts it once (the models load
+ * in the background); a LAN or public address is somebody else's service, so
+ * it is never started from here.
+ */
+let aceStartPromise = null;
+
+async function ensureAceService() {
+  if (aceLiveAddress) return aceLiveAddress;
+  if (!aceStartPromise) {
+    aceStartPromise = (async () => {
+      const probe = await aceService.probe(aceService.config.base);
+      if (probe.reachable) {
+        aceLiveAddress = aceService.config.base;
+        return aceLiveAddress;
+      }
+      if (!ACE_AUTOSTART) {
+        console.warn('[ace] no service at ' + aceService.config.base + ' (auto-start off)');
+        return null;
+      }
+      console.log('[ace] starting the local service...');
+      const result = await aceService.start({ timeoutMs: ACE_START_TIMEOUT_MS });
+      console.log(result.started
+        ? '[ace] service ready at ' + result.address
+        : '[ace] could not start the service: ' + (result.error ?? 'unknown'));
+      if (!result.started) return null;
+      aceLiveAddress = result.address;
+      return aceLiveAddress;
+    })().finally(() => {
+      aceStartPromise = null;
+    });
+  }
+  return aceStartPromise;
 }
 
 /** ----- mrt backend: warm JSONL worker ---------------------------------------- */
@@ -559,7 +624,9 @@ const server = createServer(async (req, res) => {
         model: BACKEND === 'demo' ? 'demo-synth' : MODEL,
         queue: queue.length + (running ? 1 : 0),
         cache: cache.size,
-        ...(BACKEND === 'ace' ? { ace: { url: ACE_URL, budgetMs: ACE_BUDGET_MS } } : {}),
+        ...(BACKEND === 'ace'
+          ? { ace: { url: ACE_URL, budgetMs: ACE_BUDGET_MS, autostart: ACE_AUTOSTART } }
+          : {}),
       });
       return;
     }
@@ -569,9 +636,11 @@ const server = createServer(async (req, res) => {
         backend: BACKEND,
         model: MODEL,
         toolkit: BACKEND === 'mrt' ? TOOLKIT_DIR : null,
-        ace: BACKEND === 'ace' ? { url: ACE_URL, budgetMs: ACE_BUDGET_MS } : null,
         cacheDir: CACHE_DIR,
         cache: cache.size,
+        ace: BACKEND === 'ace'
+          ? { url: ACE_URL, budgetMs: ACE_BUDGET_MS, autostart: ACE_AUTOSTART, ...(await aceService.status()) }
+          : null,
         running: running ? jobView(running) : null,
         queued: queue.map((id) => jobView(jobs.get(id))).filter(Boolean),
       });
@@ -617,6 +686,33 @@ const server = createServer(async (req, res) => {
       const job = jobs.get(id);
       if (!job) { sendJson(res, 404, { status: 'failed', error: 'unknown job' }); return; }
       sendJson(res, 200, jobView(job));
+      return;
+    }
+
+    // --- the local ACE service (the built-in form) -------------------------------
+
+    if (req.method === 'GET' && url.pathname === '/ace/status') {
+      sendJson(res, 200, await aceService.status());
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/ace/hardware') {
+      sendJson(res, 200, await aceService.hardware());
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/ace/start') {
+      sendJson(res, 200, await aceService.start({ timeoutMs: ACE_START_TIMEOUT_MS }));
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/ace/stop') {
+      sendJson(res, 200, await aceService.stop());
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/ace/download') {
+      sendJson(res, 200, await aceService.download());
       return;
     }
 

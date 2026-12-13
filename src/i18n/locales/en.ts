@@ -1969,6 +1969,18 @@ const en: LocaleData = {
   'ui.audio.bgmSourceMrt': 'Shipped pack',
   'ui.audio.bgmSourceAce': 'ACE Music',
   'ui.audio.bgmSourceMissing': '(not built)',
+  'ui.audio.aceService': 'Local ACE service',
+  'ui.audio.aceNoServer': 'No server',
+  'ui.audio.aceNotInstalled': 'Not installed',
+  'ui.audio.aceStopped': 'Stopped',
+  'ui.audio.aceRunning': 'Running :{port}',
+  'ui.audio.aceRunningNoPort': 'Running',
+  'ui.audio.aceLoading': 'Loading',
+  'ui.audio.aceStarting': 'Starting',
+  'ui.audio.aceDownloading': 'Downloading',
+  'ui.audio.aceStart': 'Start',
+  'ui.audio.aceStop': 'Stop',
+  'ui.audio.aceWeights': 'Weights',
 
   // ═══════════════════════════════════════════════════════════════════════
   // UI — Mini-Boss Dialogue

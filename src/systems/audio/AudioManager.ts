@@ -13,6 +13,7 @@
  */
 
 import { EventBus, GameEvents, type MusicSourcePayload } from '../../utils/EventBus';
+import { AceServiceClient } from './aceService';
 import { AudioLoader } from './AudioLoader';
 import { GenerativeMusicBridge } from './GenerativeMusicBridge';
 import { MusicEngine, musicThemeId } from './MusicEngine';
@@ -71,6 +72,8 @@ export class AudioManager {
   private bedPack: BedPackId;
   /** Optional local Magenta RealTime music server client (null-safe: disabled by default off-box). */
   private generativeMusic: GenerativeMusicBridge;
+  /** The local ACE Music service, reached through the same music server. */
+  private aceService: AceServiceClient;
   private lastMusicSourcePayload: MusicSourcePayload | null = null;
   private lastMusicSourceSignature = '';
   private zoneMusicRequestId = 0;
@@ -92,6 +95,7 @@ export class AudioManager {
     this.settings = this.loadSettings();
     this.bedPack = this.resolveBedPackOverride();
     this.generativeMusic = this.createGenerativeMusic();
+    this.aceService = new AceServiceClient({ serverUrl: this.resolveServerOverride() });
     this.setupEventListeners();
     this.setupUnlockGesture();
     this.setupVisibilityHandling();
@@ -204,6 +208,17 @@ export class AudioManager {
   /** Generation status of the local music server (server, backend, note, …). */
   getGeneratedMusicStatus(): ReturnType<GenerativeMusicBridge['getStatus']> {
     return this.generativeMusic.getStatus();
+  }
+
+  /**
+   * The local ACE Music service (the built-in second generator).
+   *
+   * The service itself is started and stopped through the music sidecar, so
+   * the audio panel can offer those buttons without the game knowing how the
+   * program is installed.
+   */
+  getAceService(): AceServiceClient {
+    return this.aceService;
   }
 
   /** Re-emit the music-source payload (only when it actually changed). */

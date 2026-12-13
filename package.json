@@ -13,6 +13,7 @@
     "music-server:ace": "node tools/mrt-music-server/server.mjs --ace",
     "music:beds:ace": "node tools/ace-music-beds/prepare_ace_beds.mjs",
     "music:beds:ace:mock": "node tools/ace-music-beds/mock_ace_service.mjs",
+    "music:pkg:ace": "node tools/ace-desktop-embed/package.mjs",
     "music:beds": "tools/mrt-desktop-embed/.venv-cpu/Scripts/python.exe tools/mrt-desktop-embed/prepare_beds.py",
     "music:beds:manifest": "tools/mrt-desktop-embed/.venv-cpu/Scripts/python.exe tools/mrt-desktop-embed/prepare_beds.py --manifest-only",
     "smoke:dist": "node tools/smoke-dist.mjs",
