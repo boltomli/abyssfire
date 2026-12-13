@@ -1702,6 +1702,7 @@ const zhCN: LocaleData = {
   'ui.hud.dodgeCooldown': '闪避 {seconds}s',
   // Locally generated (Magenta RealTime 2) background music
   'ui.hud.generatedMusic': '生成音乐',
+  'ui.hud.generatedMusicAce': 'ACE 生成音乐',
   'ui.hud.generatedMusicGenerating': '配乐生成中…',
   'ui.hud.generatedMusicDetail': '本地生成 · {backend}\n{prompt}',
   'ui.hud.generatedMusicDetailPending': '生成中 · {backend}\n{prompt}',
@@ -1908,6 +1909,10 @@ const zhCN: LocaleData = {
   'ui.audio.sfx': '音效',
   'ui.audio.muted': '[静音]',
   'ui.audio.unmuted': '[开启]',
+  'ui.audio.bgmSource': '生成音乐',
+  'ui.audio.bgmSourceMrt': '随包片段',
+  'ui.audio.bgmSourceAce': 'ACE Music',
+  'ui.audio.bgmSourceMissing': '(未构建)',
 
   // ═══════════════════════════════════════════════════════════════════════
   // UI — Mini-Boss Dialogue

@@ -55,6 +55,25 @@ Takes are cached by `sha1(backend|model|duration|prompt)` in `cache/` with an
 | `MRT_CACHE_DIR` | `./cache` | take cache |
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | bind address |
 
+- **ace** — real generation with
+  [ACE Music V1 Flash](https://github.com/boltomli/ACE-Music-V1-Flash) (branch
+  `local/lan-entry`). The sidecar does not render anything itself: it asks the local
+  ACE service for a song, follows its event stream, and caches the finished WAV.
+  Configure with:
+
+| env | default | meaning |
+| --- | --- | --- |
+| `ACE_URL` | `http://127.0.0.1:23765` | the ACE service (or its LAN entry) |
+| `ACE_PASSWORD` | — | LAN entry password; the cookie is derived from it |
+| `ACE_COOKIE` | — | LAN entry cookie token (wins over the password) |
+| `ACE_INSECURE` | off | accept the LAN entry's self-signed certificate |
+| `ACE_BUDGET_MS` | `170000` | wall-clock budget for one complete take |
+
+  Run it with `npm run music-server:ace` (or `--ace`). When the budget runs out the song is
+  stopped and the partial render is kept, so one complete generation stays under
+  three minutes; streaming through the same service is unlimited (it does not go
+  through this sidecar). See `docs/generated-bgm.md` §11.
+
 ## Reality check
 
 CPU generation runs at RTF ≈ 6.5 ([design.md §8](https://github.com/boltomli/mrt-toolkit/blob/main/docs/design.md)): a 20 s take

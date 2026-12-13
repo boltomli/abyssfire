@@ -34,12 +34,26 @@ export interface BedClip {
   decodedSamples?: number;
   prompt: string;
   backend: string;
+  /** Engine that rendered the clip (e.g. `ace-music-v1-flash`). */
+  engine?: string;
+  /** Seed the take was rendered with. */
+  seed?: number;
+  /** True when the take hit the wall-clock budget and was cut short. */
+  truncated?: boolean;
+  /** Length that was asked for, in seconds. */
+  requestedSeconds?: number;
+  /** Length that was actually kept, in seconds. */
+  generatedSec?: number;
 }
 
 export interface BedManifest {
   version: number;
   sampleRate: number;
   clips: Record<string, BedClip>;
+  /** Folder under public/assets/audio that holds the pack. */
+  dir?: string;
+  /** Engine that produced the pack. */
+  engine?: string;
 }
 
 /** Beat/loop metadata for one scene + state, or null when the pack has no clip. */
@@ -57,9 +71,14 @@ export function barSeconds(clip: BedClip): number {
   return (clip.beatsPerBar * 60) / clip.bpm;
 }
 
-/** Relative URL of a clip's Ogg inside the built game. */
-export function bedUrl(clip: BedClip): string {
-  return `assets/audio/bgm_gen/${clip.file}`;
+/**
+ * Relative URL of a clip's Ogg inside the built game.
+ *
+ * The folder is the pack's (bgm_gen for the Magenta RealTime pack,
+ * bgm_gen_ace for the ACE Music pack).
+ */
+export function bedUrl(clip: BedClip, dir = 'bgm_gen'): string {
+  return `assets/audio/${dir}/${clip.file}`;
 }
 
 /** True when a decoded bed would loop on a downbeat (whole bars). */

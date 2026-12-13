@@ -19,19 +19,24 @@ export interface MusicSourceInput {
   state: MusicState;
   /** Latest bridge status snapshot. */
   status: GeneratedMusicStatus;
+  /**
+   * The clip that is playing: a shipped bed's engine and prompt, or the live
+   * take the bridge just installed. Null when the score plays.
+   */
+  bed?: { prompt: string | null; backend: string | null } | null;
 }
 
 /** Merges the engine's layer choice with the generator's lifecycle. */
 export function buildMusicSourcePayload(input: MusicSourceInput): MusicSourcePayload {
-  const { source, theme, state, status } = input;
+  const { source, theme, state, status, bed } = input;
   return {
     source,
     theme: theme ?? status.theme ?? '',
     state,
     // While the generated layer plays, the prompt belongs to what is playing;
     // otherwise it describes the take being generated.
-    prompt: status.prompt,
-    backend: status.backend,
+    prompt: bed?.prompt ?? status.prompt,
+    backend: bed?.backend ?? status.backend,
     generation: status.state,
     server: status.server,
     note: status.note,

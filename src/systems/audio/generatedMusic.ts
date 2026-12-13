@@ -13,6 +13,23 @@ import type { MusicState } from './types';
 /** AudioLoader key prefix for takes that came out of the generator. */
 export const GENERATED_BGM_PREFIX = 'bgm_gen_';
 
+/**
+ * AudioLoader key prefix for the ACE Music bed pack.
+ *
+ * The two packs live in separate namespaces so the player can switch between
+ * them at runtime and a live sidecar take can replace the bed of the pack that
+ * is currently selected.
+ */
+export const ACE_BGM_PREFIX = 'bgm_gen_ace_';
+
+/**
+ * Which generated-music pack the player listens to.
+ *
+ * - `mrt` — the shipped Magenta RealTime 2 bed pack (the default);
+ * - `ace` — the shipped ACE Music V1 Flash bed pack.
+ */
+export type BedPackId = 'mrt' | 'ace';
+
 /** AudioLoader key prefix for the pre-generated content pack (public/assets/audio/bgm). */
 export const EXTERNAL_BGM_PREFIX = 'bgm_';
 
@@ -42,6 +59,16 @@ export function externalBgmKey(zoneId: string, state: MusicState): string {
  */
 export function generatedBgmKey(themeId: string, state: MusicState): string {
   return `${GENERATED_BGM_PREFIX}${themeId}_${state}`;
+}
+
+/** AudioLoader key of an ACE Music bed. */
+export function aceBgmKey(themeId: string, state: MusicState): string {
+  return `${ACE_BGM_PREFIX}${themeId}_${state}`;
+}
+
+/** AudioLoader key a pack stores its clips under. */
+export function bedKeyForPack(pack: BedPackId, themeId: string, state: MusicState): string {
+  return pack === 'ace' ? aceBgmKey(themeId, state) : generatedBgmKey(themeId, state);
 }
 
 /**
@@ -98,8 +125,9 @@ export function musicSourceFor(
   themeId: string,
   state: MusicState,
   has: (key: string) => boolean,
+  pack: BedPackId = 'mrt',
 ): BgmSource {
-  if (has(generatedBgmKey(themeId, state))) return 'generated';
+  if (has(bedKeyForPack(pack, themeId, state))) return 'generated';
   if (has(externalBgmKey(themeId, state))) return 'external';
   return 'procedural';
 }

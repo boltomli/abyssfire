@@ -60,6 +60,12 @@ export interface GenerativeMusicOptions {
   /** Stage/threat colouring for the prompt (docs/design.md §4.2). */
   threat?: MusicThreat | (() => MusicThreat);
   progress?: () => number;
+  /**
+   * Where the take is stored. Defaults to the default generated namespace;
+   * the AudioManager points it at the bed pack the player selected, so a live
+   * take replaces that pack's bed instead of sitting next to it.
+   */
+  keyFor?: (theme: string, state: MusicState) => string;
 }
 
 interface Job {
@@ -111,6 +117,13 @@ export class GenerativeMusicBridge {
   private readonly retryMs: number;
   private readonly threat: () => MusicThreat;
   private readonly progress: () => number;
+  private readonly keyFor: (theme: string, state: MusicState) => string;
+  /**
+   * Keys of the takes this bridge installed. A *shipped bed* lives under the
+   * same kind of key, so it must not be mistaken for a take we already have —
+   * otherwise the bridge would never ask the server for anything.
+   */
+  private readonly takes = new Set<string>();
 
   private status: GeneratedMusicStatus;
   private desired: { theme: string; state: MusicState } | null = null;
@@ -142,6 +155,7 @@ export class GenerativeMusicBridge {
         ? threatOption
         : (): MusicThreat => threatOption;
     this.progress = options.progress ?? (() => 0);
+    this.keyFor = options.keyFor ?? ((theme, state) => generatedBgmKey(theme, state));
     this.status = {
       server: options.serverUrl,
       state: 'off',
@@ -183,8 +197,8 @@ export class GenerativeMusicBridge {
       return;
     }
 
-    const key = generatedBgmKey(themeId, state);
-    if (this.loader.has(key)) {
+    const key = this.keyFor(themeId, state);
+    if (this.takes.has(key) && this.loader.has(key)) {
       this.clearJob();
       this.patch({ state: 'ready', theme: themeId, prompt: prompt.prompt, key, note: null });
       return;
@@ -363,8 +377,9 @@ export class GenerativeMusicBridge {
     }
     if (this.disposed) return;
 
-    const key = generatedBgmKey(prompt.theme, prompt.state);
+    const key = this.keyFor(prompt.theme, prompt.state);
     this.loader.storeBuffer(key, decoded);
+    this.takes.add(key);
     this.clearJob();
     this.patch({
       state: 'ready',

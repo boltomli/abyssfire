@@ -19,9 +19,22 @@ import { MusicEngine, musicThemeId } from './MusicEngine';
 import { SFXEngine } from './SFXEngine';
 import { buildMusicSourcePayload } from './musicSourcePayload';
 import {
-  MUSIC_SERVER_STORAGE_KEY, generatedBgmKey, resolveMusicServer,
+  ACE_BGM_PREFIX,
+  GENERATED_BGM_PREFIX,
+  MUSIC_SERVER_STORAGE_KEY,
+  bedKeyForPack,
+  resolveMusicServer,
+  type BedPackId,
 } from './generatedMusic';
 import { bedMeta, bedUrl, type BedManifest } from './bgmBeds';
+import {
+  BED_PACKS,
+  BED_PACK_STORAGE_KEY,
+  DEFAULT_BED_PACK,
+  bedPackAvailable,
+  bedPackManifest,
+  resolveBedPack,
+} from './bedPacks';
 import type { AudioSettings, MusicState, SFXType } from './types';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +67,8 @@ export class AudioManager {
   private sfxEngine: SFXEngine;
 
   private settings: AudioSettings;
+  /** Shipped generated-music pack the player selected (mrt or ace). */
+  private bedPack: BedPackId;
   /** Optional local Magenta RealTime music server client (null-safe: disabled by default off-box). */
   private generativeMusic: GenerativeMusicBridge;
   private lastMusicSourcePayload: MusicSourcePayload | null = null;
@@ -75,6 +90,7 @@ export class AudioManager {
     this.sfxEngine = new SFXEngine(this.loader);
 
     this.settings = this.loadSettings();
+    this.bedPack = this.resolveBedPackOverride();
     this.generativeMusic = this.createGenerativeMusic();
     this.setupEventListeners();
     this.setupUnlockGesture();
@@ -101,11 +117,72 @@ export class AudioManager {
     return resolveMusicServer(search, stored);
   }
 
+  /**
+   * Reads the bed-pack override: `?bgm=ace` / `?bgm=mrt`, then the persisted
+   * value, then the default pack (src/systems/audio/bedPacks.ts).
+   */
+  private resolveBedPackOverride(): BedPackId {
+    let search: string | undefined;
+    let stored: string | null = null;
+    try {
+      if (typeof window !== 'undefined') search = window.location.search;
+      stored = localStorage.getItem(BED_PACK_STORAGE_KEY);
+    } catch {
+      // Private mode: fall through to the query string / default.
+    }
+    const pack = resolveBedPack(search, stored);
+    // A pack that was never built has no clips at all — keep the game on the
+    // default pack instead of dropping the generated layer entirely.
+    return bedPackAvailable(pack) ? pack : DEFAULT_BED_PACK;
+  }
+
+  /** The shipped bed pack in use. */
+  getBedPack(): BedPackId {
+    return this.bedPack;
+  }
+
+  /**
+   * Switch the shipped bed pack (the audio panel calls this).
+   *
+   * The packs live in separate AudioLoader namespaces, so the other pack's
+   * clips are dropped before the new ones are decoded — a 60 s stereo bed is
+   * ~23 MB once decoded and both packs at once would be wasteful.
+   */
+  setBedPack(pack: BedPackId): void {
+    if (pack === this.bedPack) return;
+    this.bedPack = pack;
+    try {
+      localStorage.setItem(BED_PACK_STORAGE_KEY, pack);
+    } catch {
+      // Storage unavailable: the choice simply does not survive a reload.
+    }
+
+    const prefix = this.packKeyPrefix();
+    this.loader.releaseMatching(
+      (key) => key.startsWith(GENERATED_BGM_PREFIX) && !key.startsWith(prefix),
+    );
+    this.musicEngine.setBedPack(pack);
+
+    const ctx = this.getReadyContext();
+    if (ctx && this.musicGain) {
+      this.musicEngine.refresh(ctx, this.musicGain);
+      void this.loadZoneMusicBuffers(this.desiredZone, ctx);
+    }
+    this.emitMusicSource();
+  }
+
+  /** Key prefix of the active pack (the live take lands in it as well). */
+  private packKeyPrefix(): string {
+    return this.bedPack === 'ace' ? ACE_BGM_PREFIX : GENERATED_BGM_PREFIX;
+  }
+
   private createGenerativeMusic(): GenerativeMusicBridge {
     return new GenerativeMusicBridge({
       loader: this.loader,
       getContext: () => this.getReadyContext(),
       serverUrl: this.resolveServerOverride(),
+      // A live take replaces the bed of the pack the player chose.
+      keyFor: (theme, state) => bedKeyForPack(this.bedPack, theme, state),
       // Taking over happens on the engine's own crossfade, so the player hears a
       // 1 s fade at a section boundary rather than a jump (docs/design.md §6.1).
       onTakeReady: () => {
@@ -132,11 +209,22 @@ export class AudioManager {
   /** Re-emit the music-source payload (only when it actually changed). */
   private emitMusicSource(): void {
     const theme = musicThemeId(this.desiredZone);
+    const status = this.generativeMusic.getStatus();
+    // The clip that is playing: a shipped bed (engine + prompt from the
+    // manifest) or a live take (the bridge knows its prompt and backend).
+    const bed = this.musicEngine.getPlayingBed();
+    const manifest = bed ? bedPackManifest(bed.pack) : null;
+    const clip = bed && manifest ? bedMeta(manifest, bed.theme, bed.state) : null;
+    const liveTake = bed && status.key === bed.key ? status : null;
     const payload = buildMusicSourcePayload({
       source: this.musicEngine.getSource(),
       theme: this.musicEngine.getThemeId() ?? theme,
       state: this.desiredState,
-      status: this.generativeMusic.getStatus(),
+      status,
+      bed: {
+        prompt: liveTake?.prompt ?? clip?.prompt ?? null,
+        backend: liveTake?.backend ?? clip?.backend ?? null,
+      },
     });
     const signature = JSON.stringify(payload);
     if (signature === this.lastMusicSourceSignature) return;
@@ -501,16 +589,6 @@ export class AudioManager {
     }
   }
 
-  /** The shipped generated bed pack (beat-aligned 60 s clips), from the build manifest. */
-  private static bedManifest(): BedManifest | null {
-    try {
-      const injected = typeof __BGM_GEN_BEDS__ === 'undefined' ? undefined : __BGM_GEN_BEDS__;
-      return injected?.clips ? injected : null;
-    } catch {
-      return null;
-    }
-  }
-
   private async loadZoneMusicBuffers(zoneId: string, ctx: AudioContext): Promise<void> {
     const requestId = ++this.zoneMusicRequestId;
     const themeId = musicThemeId(zoneId);
@@ -520,7 +598,9 @@ export class AudioManager {
     // Keep the generated takes for this zone's theme too — they are expensive to
     // regenerate and take minutes to come back (docs/design.md §4.3 cache).
     if (themeId) {
-      for (const state of AudioManager.MUSIC_STATES) keepKeys.add(generatedBgmKey(themeId, state));
+      for (const state of AudioManager.MUSIC_STATES) {
+        keepKeys.add(bedKeyForPack(this.bedPack, themeId, state));
+      }
     }
 
     // Keep only the current zone's music in memory.
@@ -531,11 +611,11 @@ export class AudioManager {
       // take uses, so the pack is what plays by default and a generated take just
       // replaces it (badge stays honest — the layer is generated either way).
       ...AudioManager.MUSIC_STATES.map(async (state) => {
-        const clip = shippedBed(AudioManager.bedManifest(), themeId, state);
+        const clip = shippedBed(bedPackManifest(this.bedPack), themeId, state);
         if (!clip) return;
-        const key = generatedBgmKey(clip.theme, state);
+        const key = bedKeyForPack(this.bedPack, clip.theme, state);
         if (this.loader.has(key)) return;
-        const url = `${import.meta.env.BASE_URL}${bedUrl(clip)}`;
+        const url = `${import.meta.env.BASE_URL}${bedUrl(clip, BED_PACKS[this.bedPack].dir)}`;
         await this.loader.loadAudioFromUrl(ctx, key, url);
       }),
       // CC0 content pack (mp3), used when a scene has no generated bed.

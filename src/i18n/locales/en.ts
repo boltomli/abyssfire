@@ -1757,6 +1757,7 @@ const en: LocaleData = {
   'ui.hud.dodgeCooldown': 'DODGE {seconds}s',
   // Locally generated (Magenta RealTime 2) background music
   'ui.hud.generatedMusic': 'Generated music',
+  'ui.hud.generatedMusicAce': 'ACE Music',
   'ui.hud.generatedMusicGenerating': 'Generating score…',
   'ui.hud.generatedMusicDetail': 'Generated locally · {backend}\n{prompt}',
   'ui.hud.generatedMusicDetailPending': 'Generating · {backend}\n{prompt}',
@@ -1963,6 +1964,10 @@ const en: LocaleData = {
   'ui.audio.sfx': 'SFX',
   'ui.audio.muted': '[Muted]',
   'ui.audio.unmuted': '[On]',
+  'ui.audio.bgmSource': 'Generated music',
+  'ui.audio.bgmSourceMrt': 'Shipped pack',
+  'ui.audio.bgmSourceAce': 'ACE Music',
+  'ui.audio.bgmSourceMissing': '(not built)',
 
   // ═══════════════════════════════════════════════════════════════════════
   // UI — Mini-Boss Dialogue

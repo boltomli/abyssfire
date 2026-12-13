@@ -12,6 +12,8 @@ import { AllMaps, MapOrder } from '../data/maps/index';
 import { getSkillManaCost, getSkillCooldown, getSkillDamageMultiplier, getSkillBuffValue, getSkillBuffDuration, getSkillAoeRadius } from '../systems/CombatSystem';
 import { NPCDefinitions } from '../data/npcs';
 import { audioManager } from '../systems/audio/AudioManager';
+import { BED_PACKS, bedPackAvailable } from '../systems/audio/bedPacks';
+import type { BedPackId } from '../systems/audio/generatedMusic';
 import type { Player } from '../entities/Player';
 import type { ZoneScene } from './ZoneScene';
 import type { ItemInstance, WeaponBase, ArmorBase, DialogueTree, DialogueNode, DialogueChoice, EquipSlot } from '../data/types';
@@ -5238,7 +5240,7 @@ export class UIScene extends Phaser.Scene {
       return;
     }
     this.closeAllPanels();
-    const pw = px(420), ph = px(170), panelX = (W - pw) / 2, panelY = (H - ph) / 2;
+    const pw = px(420), ph = px(200), panelX = (W - pw) / 2, panelY = (H - ph) / 2;
     this.audioPanel = this.add.container(panelX, panelY).setDepth(PANEL_STYLE.depth.panel);
     this.animatePanelOpen(this.audioPanel);
     this.audioPanel.add(this.createPanelBg(pw, ph));
@@ -5300,6 +5302,32 @@ export class UIScene extends Phaser.Scene {
     makeSlider(px(108), t('ui.audio.sfx'), settings.sfxVolume, settings.sfxMuted,
       (v) => audioManager.setSFXVolume(v),
       () => { audioManager.toggleSFXMute(); return audioManager.getSettings().sfxMuted; });
+
+    // Generated-music source: which shipped bed pack plays.
+    // The packs are pre-rendered offline, so this switches between two sets of
+    // clips (Magenta RealTime / ACE Music) without touching the network.
+    const packY = px(152);
+    this.audioPanel.add(this.add.text(labelX, packY, t('ui.audio.bgmSource'), {
+      fontSize: fs(13), color: UI_COLORS.text, fontFamily: FONT, fontStyle: 'bold',
+    }).setOrigin(0, 0.5));
+    (['mrt', 'ace'] as BedPackId[]).forEach((pack, index) => {
+      const active = audioManager.getBedPack() === pack;
+      const available = bedPackAvailable(pack);
+      const label = t(BED_PACKS[pack].labelKey)
+        + (available ? '' : ' ' + t('ui.audio.bgmSourceMissing'));
+      const button = this.makeButton(
+        sliderX + px(70 + index * 140), packY, px(140), px(24), label,
+        () => {
+          audioManager.setBedPack(pack);
+          // Rebuild the panel so the new choice is highlighted.
+          this.toggleAudioSettings();
+          this.toggleAudioSettings();
+        },
+        // A pack that was never built has no clips: it cannot be selected.
+        { fontSize: 11, color: active ? '#a8f090' : '#e0d8cc', disabled: !available },
+      );
+      this.audioPanel!.add(button);
+    });
 
     // Close button
     this.audioPanel.add(this.createPanelCloseBtn(pw, () => {

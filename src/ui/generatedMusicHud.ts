@@ -35,6 +35,14 @@ const LIVE: BadgeView = {
   alpha: 1,
 };
 
+/** The ACE Music pack gets its own chip, so the engine is visible at a glance. */
+const LIVE_ACE: BadgeView = {
+  mode: 'live',
+  labelKey: 'ui.hud.generatedMusicAce',
+  accent: 0x8ad0a0,
+  alpha: 1,
+};
+
 const GENERATING: BadgeView = {
   mode: 'generating',
   labelKey: 'ui.hud.generatedMusicGenerating',
@@ -45,7 +53,9 @@ const GENERATING: BadgeView = {
 /** Maps an AudioManager payload onto the chip's visual state. */
 export function badgeViewFor(payload: MusicSourcePayload | null | undefined): BadgeView {
   if (!payload) return HIDDEN;
-  if (payload.source === 'generated') return LIVE;
+  if (payload.source === 'generated') {
+    return payload.backend?.toLowerCase().includes('ace') ? LIVE_ACE : LIVE;
+  }
   if (payload.generation === 'queued') return GENERATING;
   return HIDDEN;
 }

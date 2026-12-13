@@ -7,6 +7,9 @@
 
 - 背景音乐默认播放**随包发行的生成片段**（第 5 节：14 条按拍对齐的 Ogg/Opus bed，场景主题 × explore/combat 各一条），
   没有对应 bed 的场景才回落到 CC0 内容包 / 程序化配乐（`ScorePlayer` + `Composer`）。不联网、不需要服务。
+- **生成引擎可切换**：音频设置（O 键）里可以选「随包片段」或「ACE Music」（第 11 节，ACE Music V1 Flash）。
+  两套片段各有自己的键空间（`bgm_gen_*` / `bgm_gen_ace_*`），随时切换、互不干扰；
+  也可以用 `?bgm=ace` 直接指定。
 - 启动本地配乐服务并用 `?mrt` 打开后，游戏每次**切场景 / 进入战斗**都会请求一段对应氛围的生成片段；
   片段就绪后在下一次crossfade 里无缝接管（1 s 淡入淡出）。**不带 `?mrt` 时完全不联网**（也不探 127.0.0.1），播放的是随包 bed。
 - 只要**当前正在播放的一层音乐来自生成器**，左上角会出现角标：
@@ -170,6 +173,8 @@ localStorage `abyssfire_music_server`）就完全不发请求、不产生控制�
 | `src/data/musicJukebox.ts` | 点唱机曲目（纯数据，可被测试遍历） |
 | `public/assets/audio/bgm_gen/` | **14 条预生成 bed（Ogg/Opus）+ manifest.json + CREDITS.md** |
 | `tools/mrt-desktop-embed/prepare_beds.py` | 生产这套 bed（`npm run music:beds`） |
+| `tools/ace-music-beds/` | ACE Music V1 Flash 的客户端、主题表与 bed 生产脚本（第 11 节） |
+| `src/systems/audio/bedPacks.ts` | 两套生成片段包（`mrt` / `ace`）的注册表与选择规则 |
 | `src/__tests__/BgmBeds.test.ts` | bed 覆盖/拍对齐/文件存在性校验 |
 | `src/__tests__/AudioManagerGenerativeWiring.test.ts` | `?mrt` → 桥接地址（含默认关闭） |
 | `tools/smoke-dist.mjs` | 发行包冒烟：真 sidecar + 无头浏览器跑 `dist/` |
@@ -264,3 +269,117 @@ HTTP 契约与 `tools/mrt-music-server` 完全一致，因此**游戏代码零�
    建议默认值下调或强制分段（`frames` 流式续写）。
 7. **许可提醒**：SKILL.md 说权重许可以 HF 模型卡为准，但代码 MIT；建议在 README 顶部署一行「发行前必须核对权重许可」，
    因为这条最容易在上线前被忽略。
+
+## 11. ACE Music V1 Flash：第二个生成引擎（可选）
+
+> 第二个可选的本地生成器：[ACE Music V1 Flash](https://github.com/boltomli/ACE-Music-V1-Flash)
+> （本仓库用 `local/lan-entry` 分支：`127.0.0.1:23765` 的服务，外加一层带密码和 TLS 的局域网入口）。
+
+落地顺序和 MRT 完全一致，**先长主题、再流式**：
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| ① 长主题 | 每个 scene × explore/combat 一条足够长的 theme（≥ 60 s，按拍对齐），随包发行 | 工具就绪 |
+| ② 实时补片 | sidecar 接 ACE 服务，按需生成短片段替换当前 bed | 工具就绪 |
+| ③ 流式接入 | 生成时把音频直接流进游戏（长度无上限） | 接口已留好（PCM），未接入 |
+
+### 11.1 时间预算
+
+- **一次完整生成 ≤ 3 分钟**：每次生成都有墙钟预算（默认 170 s，`ACE_BUDGET_MS` / `--budget`）。
+  超预算就 `stop` 掉这一首，保留已经渲染出来的部分，再按整小节裁到最近的循环点 —— 片段永远可用，
+  manifest 里记 `truncated: true`。
+- **流式没有上限**：流式走 ACE 的 PCM 接口（`/api/sessions/{id}/pcm`），不套用上面的预算。
+
+### 11.2 准备 ACE 服务
+
+```bash
+# macOS / Linux
+curl -fsSL https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.sh | sh
+# Windows（PowerShell）
+irm https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.ps1 | iex
+
+acemusic service start      # 模型常驻，监听 http://127.0.0.1:23765
+```
+
+局域网入口（`local/lan-entry` 分支的 `lan-serve.py`）把服务包成 HTTPS + 密码 cookie，
+这样另一台机器也能驱动它：
+
+```bash
+python3 lan-serve.py --listen auto:23767 --upstream 127.0.0.1:23765 \
+    --tls-cert lan-cert.pem --tls-key lan-key.pem
+```
+
+入口的 cookie 由本地密码派生（`sha256("acemusic-lan:" + 密码)` 的前 32 位），
+证书是自签的 —— 工具侧用 `--password` / `--insecure` 就能连上。
+
+### 11.3 生成 bed 包
+
+```bash
+npm run music:beds:ace                                       # 本机服务
+npm run music:beds:ace -- --only emerald_plains --states explore
+npm run music:beds:ace -- --url https://mac.local:23767 --password <密码> --insecure
+```
+
+产物和第 5 节的随包 bed 一一对应（`public/assets/audio/bgm_gen_ace/`）：
+
+| 项 | 值 |
+| --- | --- |
+| 片段数 | 14（7 个场景主题 × explore/combat） |
+| 单条长度 | 整小节对齐，≈ 60 s（如 `emerald_plains` 21 小节 @84 BPM = 60.007 s） |
+| 格式 | Ogg Opus 112 kbps / 48 kHz 立体声 |
+| 附带 | `manifest.json`：`bpm` / `beatsPerBar` / `bars` / `loopStart` / `loopEnd` / `caption` / `seed` / `truncated` |
+
+每条片段的 caption、速度都来自 `tools/ace-music-beds/themes.json`，
+它和游戏自己的音乐注册表一一对应（`AceBeds.test.ts` 会核对 tempo / beatsPerBar / 标签，
+场景改了速度忘了改这张表，测试直接失败）。ACE 被要求按场景速度写（`bpm` / `timesignature`），
+所以片段和程序化配乐落在同一拍格上。
+
+### 11.4 在游戏里选
+
+- 音频设置（O 键）底部一行「生成音乐」：**随包片段** / **ACE Music**（没构建过则标「(未构建)」）。
+- 或者地址栏：`?bgm=ace` / `?bgm=mrt`；选择会记在 localStorage（`abyssfire_bgm_pack`）。
+- 两套片段各有键空间（`bgm_gen_*` vs `bgm_gen_ace_*`），切换时另一套的解码缓存会被释放
+  （一条 60 s 立体声 bed 解码后约 23 MB）。
+- 角标会区分引擎：`♪ 生成音乐` / `♪ ACE 生成音乐`（点开可看 backend 与 caption）。
+
+### 11.5 实时补片（sidecar）
+
+同一个 sidecar 加一个后端即可，游戏的 HTTP 契约完全不变：
+
+```bash
+npm run music-server:ace
+ACE_URL=https://mac.local:23767 ACE_PASSWORD=<密码> ACE_INSECURE=1 npm run music-server:ace
+```
+
+| 环境变量 | 默认 | 含义 |
+| --- | --- | --- |
+| `ACE_URL` | `http://127.0.0.1:23765` | ACE 服务（或局域网入口）地址 |
+| `ACE_PASSWORD` | 空 | 局域网入口的本地密码（换算成 cookie） |
+| `ACE_COOKIE` | 空 | 直接给 cookie token（优先于密码） |
+| `ACE_INSECURE` | 关 | 接受自签证书 |
+| `ACE_BUDGET_MS` | `170000` | 一次完整生成的墙钟预算 |
+
+生成的片段落在 `tools/mrt-music-server/cache/`，键和随包 bed 一样（`bgm_gen_ace_*`），
+所以实时片段会直接顶掉当前 pack 的 bed。
+
+### 11.6 流式（第 ③ 阶段，接口已留）
+
+```ts
+// tools/ace-music-beds/aceClient.mjs —— 取一段 32-bit float 立体声采样（≤ 32 s / 次）
+const pcm = await fetchPcm(config, sessionId, startFrame, endFrame);
+```
+
+- `fetchPcm(config, id, start, end)`：边生成边取，**不受 3 分钟预算约束**；
+- `renderTake()` 是完整生成（有预算），两者共用同一套连接配置。
+
+接进游戏还需要：sidecar 暴露一段 PCM 代理 + `AudioLoader` 支持「边解码边续写」的缓冲区，
+以及一个把流式层接到 `MusicEngine` 过渡里的开关。这是下一阶段的工作，本节只固定接口。
+
+### 11.7 验证
+
+- `src/__tests__/AceBeds.test.ts`：主题表与游戏注册表一致、两套包的键空间与选择规则、
+  ACE 客户端（渲染 / 超预算截断 / 局域网 cookie）、bed 生产脚本（小节对齐 + manifest）。
+- `tools/ace-music-beds/mock_ace_service.mjs`：不装模型也能跑通整条链路
+  （`npm run music:beds:ace:mock` 起一个假服务，再把 `--url` 指过去）。
+- 真实 ACE 服务的端到端（`npm run music:beds:ace`）需要本机/局域网有一台跑着 ACE 的机器；
+  本仓库当前**没有**随包 ACE bed —— 生成它需要 ACE 服务在场。

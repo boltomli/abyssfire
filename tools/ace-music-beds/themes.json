@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "sampleRate": 48000,
+  "targetSeconds": 60,
+  "seed": 20260214,
+  "themes": {
+    "menu": {
+      "bpm": 62,
+      "beatsPerBar": 4,
+      "label": "wistful solo piano, slow and quiet"
+    },
+    "emerald_plains": {
+      "bpm": 84,
+      "beatsPerBar": 4,
+      "label": "warm pastoral fantasy, gentle strings, soft flute and harp"
+    },
+    "twilight_forest": {
+      "bpm": 76,
+      "beatsPerBar": 3,
+      "label": "calm ambient forest, sparse piano, mysterious night air"
+    },
+    "anvil_mountains": {
+      "bpm": 76,
+      "beatsPerBar": 4,
+      "label": "epic dwarven forge, low brass, hammered anvil percussion"
+    },
+    "scorching_desert": {
+      "bpm": 90,
+      "beatsPerBar": 4,
+      "label": "exotic desert caravan, plucked oud, phrygian melodic line"
+    },
+    "abyss_rift": {
+      "bpm": 66,
+      "beatsPerBar": 4,
+      "label": "dark brooding abyss, dissonant strings, distant choir"
+    },
+    "ember_tower": {
+      "bpm": 68,
+      "beatsPerBar": 4,
+      "label": "cozy hearthside homestead, warm acoustic guitar, soft humming pad"
+    }
+  },
+  "states": {
+    "explore": {
+      "label": "exploration, no drums, spacious arrangement",
+      "caption": "Instrumental video game background music, {label}, exploration mood, no drums, no vocals, spacious and slow, loopable, {bpm} BPM"
+    },
+    "combat": {
+      "label": "driving percussion, tense strings, battle music",
+      "caption": "Instrumental video game battle music, {label}, driving percussion, tense and rhythmic, no vocals, loopable, {bpm} BPM"
+    }
+  }
+}

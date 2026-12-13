@@ -21,6 +21,12 @@
  *                   (git clone https://github.com/boltomli/mrt-toolkit).
  *                   A warm JSONL worker (mrt_worker.py) is kept alive so the 15 s
  *                   model load is paid once instead of per clip.
+ *   ace             real ACE Music V1 Flash generation through the local ACE
+ *                   service (https://github.com/boltomli/ACE-Music-V1-Flash).
+ *                   The take is rendered by the service itself; this sidecar only
+ *                   translates the contract and caches the result. A take that
+ *                   would run past the budget is stopped and the partial render
+ *                   is kept, so one complete generation stays under three minutes.
  *
  * CPU reality (mrt-toolkit/docs/design.md §8): RTF ≈ 6.5, so a 20 s take costs
  * ≈ 130 s of compute. The game keeps playing the procedural score until the take
@@ -39,14 +45,36 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
+import {
+  DEFAULT_ACE_URL,
+  DEFAULT_BUDGET_MS,
+  renderTake,
+  resolveAceConfig,
+} from '../ace-music-beds/aceClient.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const CLI_MRT = process.argv.includes('--mrt');
-const BACKEND = CLI_MRT || (process.env.MRT_BACKEND ?? 'demo').toLowerCase() === 'mrt' ? 'mrt' : 'demo';
-const MODEL = process.env.MRT_MODEL ?? 'mrt2_small';
+const CLI_ACE = process.argv.includes('--ace');
+const BACKEND_ARG = (process.env.MUSIC_BACKEND ?? process.env.MRT_BACKEND ?? 'demo').toLowerCase();
+const BACKEND = CLI_ACE || BACKEND_ARG === 'ace'
+  ? 'ace'
+  : CLI_MRT || BACKEND_ARG === 'mrt'
+    ? 'mrt'
+    : 'demo';
+const MODEL = BACKEND === 'ace' ? 'ace-music-v1-flash' : process.env.MRT_MODEL ?? 'mrt2_small';
+
+// ACE Music V1 Flash (https://github.com/boltomli/ACE-Music-V1-Flash).
+// The branch local/lan-entry fronts the service with a password cookie and TLS,
+// so both are configurable here.
+const ACE_URL = process.env.ACE_URL ?? DEFAULT_ACE_URL;
+const ACE_PASSWORD = process.env.ACE_PASSWORD ?? '';
+const ACE_COOKIE = process.env.ACE_COOKIE ?? '';
+const ACE_INSECURE = /^(1|true|yes)$/i.test(process.env.ACE_INSECURE ?? '');
+/** Wall-clock budget for one complete take; the partial render is kept. */
+const ACE_BUDGET_MS = Number(process.env.ACE_BUDGET_MS ?? DEFAULT_BUDGET_MS);
 const CACHE_DIR = resolve(process.env.MRT_CACHE_DIR ?? join(HERE, 'cache'));
 const TOOLKIT_DIR = resolve(process.env.MRT_TOOLKIT ?? join(HERE, '..', '..', '..', 'mrt-toolkit'));
 const PYTHON = process.env.MRT_PYTHON
@@ -180,6 +208,11 @@ async function generate(job) {
   if (BACKEND === 'mrt') {
     const result = await generateWithWorker({ prompt: job.prompt, durationS: job.durationS, out });
     return { file, hash, backend: result.backend ?? MODEL };
+  }
+
+  if (BACKEND === 'ace') {
+    const result = await generateWithAce({ prompt: job.prompt, durationS: job.durationS, out, job, hash });
+    return { file, hash, backend: result.backend };
   }
 
   await writeDemoWav(out, job.prompt, job.durationS);
@@ -333,6 +366,54 @@ function writeWavHeader(buffer, frames, sampleRate) {
   buffer.writeUInt32LE(dataBytes, 40);
 }
 
+/** ----- ace backend: the local ACE Music V1 Flash service ------------------------ */
+
+let aceConnection = null;
+
+function aceClient() {
+  if (!aceConnection) {
+    aceConnection = resolveAceConfig({
+      url: ACE_URL,
+      password: ACE_PASSWORD,
+      cookie: ACE_COOKIE,
+      insecure: ACE_INSECURE,
+    });
+  }
+  return aceConnection;
+}
+
+/** A stable seed per take, so even a cache miss reproduces the same music. */
+function seedFor(hash) {
+  return parseInt(hash.slice(0, 8), 16) % 2147483647;
+}
+
+/**
+ * Renders one take with ACE and caches the WAV.
+ *
+ * The ACE service renders faster than it plays, so a take is normally ready in
+ * seconds. The budget is the safety net: when it runs out the song is stopped
+ * and the partial render is kept, which keeps one *complete* generation under
+ * three minutes on any machine. (Streaming through the same service has no
+ * limit — that path does not go through this sidecar.)
+ */
+async function generateWithAce({ prompt, durationS, out, job, hash }) {
+  const take = await renderTake(aceClient(), {
+    caption: prompt,
+    durationS,
+    seed: seedFor(hash),
+    budgetMs: ACE_BUDGET_MS,
+    onProgress: (progress) => { job.progressS = progress.seconds; },
+  });
+  await writeFile(out, take.wav);
+  if (take.truncated) {
+    console.warn(
+      `[ace] budget of ${(ACE_BUDGET_MS / 1000).toFixed(0)}s reached — kept the partial take (`
+      + `${take.seconds.toFixed(1)}s of audio)`,
+    );
+  }
+  return { backend: 'ace-music-v1-flash' };
+}
+
 /** ----- mrt backend: warm JSONL worker ---------------------------------------- */
 
 let worker = null;
@@ -475,9 +556,10 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, {
         ok: true,
         backend: BACKEND,
-        model: BACKEND === 'mrt' ? MODEL : 'demo-synth',
+        model: BACKEND === 'demo' ? 'demo-synth' : MODEL,
         queue: queue.length + (running ? 1 : 0),
         cache: cache.size,
+        ...(BACKEND === 'ace' ? { ace: { url: ACE_URL, budgetMs: ACE_BUDGET_MS } } : {}),
       });
       return;
     }
@@ -487,6 +569,7 @@ const server = createServer(async (req, res) => {
         backend: BACKEND,
         model: MODEL,
         toolkit: BACKEND === 'mrt' ? TOOLKIT_DIR : null,
+        ace: BACKEND === 'ace' ? { url: ACE_URL, budgetMs: ACE_BUDGET_MS } : null,
         cacheDir: CACHE_DIR,
         cache: cache.size,
         running: running ? jobView(running) : null,
@@ -554,7 +637,8 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
-      const html = TEST_PAGE.replace('__BACKEND__', BACKEND).replace('__MODEL__', BACKEND === 'mrt' ? MODEL : 'demo-synth');
+      const html = TEST_PAGE.replace('__BACKEND__', BACKEND)
+        .replace('__MODEL__', BACKEND === 'demo' ? 'demo-synth' : MODEL);
       res.writeHead(200, { ...CORS, 'content-type': 'text/html; charset=utf-8' });
       res.end(html);
       return;
@@ -624,8 +708,12 @@ f.addEventListener('submit', async (e) => {
 
 await loadCache();
 server.listen(PORT, HOST, () => {
-  console.log(`[music-server] http://${HOST}:${PORT} — backend ${BACKEND}${BACKEND === 'mrt' ? ` (${MODEL})` : ''}`);
+  console.log(`[music-server] http://${HOST}:${PORT} — backend ${BACKEND}${BACKEND === 'demo' ? '' : ` (${MODEL})`}`);
   if (BACKEND === 'mrt') console.log(`[music-server] toolkit ${TOOLKIT_DIR}`);
+  if (BACKEND === 'ace') {
+    console.log(`[music-server] ace service ${ACE_URL}${ACE_INSECURE ? ' (self-signed certificate allowed)' : ''}`);
+    console.log(`[music-server] budget ${(ACE_BUDGET_MS / 1000).toFixed(0)}s per complete take`);
+  }
   console.log('[music-server] game override: ?mrt=http://127.0.0.1:%d  (or ?mrt=off)', PORT);
 });
 

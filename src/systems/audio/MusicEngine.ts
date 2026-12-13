@@ -18,15 +18,35 @@
 import { AudioLoader } from './AudioLoader';
 import { ScorePlayer, type ScoreSpec } from './ScorePlayer';
 import type { EffectsChainConfig, MusicState, ZoneTheme } from './types';
-import { generatedBgmKey, musicSourceFor, type BgmSource } from './generatedMusic';
+import {
+  ACE_BGM_PREFIX,
+  GENERATED_BGM_PREFIX,
+  bedKeyForPack,
+  musicSourceFor,
+  type BedPackId,
+  type BgmSource,
+} from './generatedMusic';
 import { musicThemeId } from './musicScenes';
-import { bedMeta, type BedManifest } from './bgmBeds';
+import { bedMeta } from './bgmBeds';
+import { bedPackManifest } from './bedPacks';
 
 /**
  * Zone id → music theme id, from the scene registry (src/systems/audio/musicScenes.ts).
  * Every scene the game can show is listed there with its generation label.
  */
 export { musicThemeId };
+
+/** The generated clip the engine plays (HUD badge: which engine, which prompt). */
+export interface PlayingBed {
+  /** AudioLoader key of the clip. */
+  key: string;
+  /** Pack the clip came from. */
+  pack: BedPackId;
+  /** Theme of the clip (the rift theme for labyrinth floors). */
+  theme: string;
+  /** Music state of the clip. */
+  state: MusicState;
+}
 
 // ---------------------------------------------------------------------------
 // Zone theme definitions
@@ -388,6 +408,10 @@ export class MusicEngine {
   private masterGain: GainNode | null = null;
   /** Which layer the active set is playing (drives the HUD badge / tests). */
   private source: BgmSource = 'none';
+  /** Shipped bed pack the player selected (see src/systems/audio/bedPacks.ts). */
+  private bedPack: BedPackId = 'mrt';
+  /** The generated clip currently playing, if any. */
+  private playingBed: PlayingBed | null = null;
   /** Theme id of the active set, when one is playing. */
   private themeId: string | null = null;
 
@@ -484,6 +508,21 @@ export class MusicEngine {
   /** Theme id of the layer playing right now (null when silent). */
   getThemeId(): string | null {
     return this.themeId;
+  }
+
+  /** Select the shipped bed pack the engine plays (the player can switch it). */
+  setBedPack(pack: BedPackId): void {
+    this.bedPack = pack;
+  }
+
+  /** The bed pack the engine plays. */
+  getBedPack(): BedPackId {
+    return this.bedPack;
+  }
+
+  /** The generated clip playing right now (null when the score plays). */
+  getPlayingBed(): PlayingBed | null {
+    return this.playingBed;
   }
 
   /** Rebuild the current zone + state layers after external buffers finish loading. */
@@ -626,9 +665,16 @@ export class MusicEngine {
     // a generated take of the same theme still being replaced → content pack →
     // composed score.
     this.themeId = theme.id;
-    this.source = musicSourceFor(theme.id, this.currentState, (key) => this.loader.has(key));
-    const generatedKey = generatedBgmKey(theme.id, this.currentState);
+    this.playingBed = null;
+    this.source = musicSourceFor(
+      theme.id,
+      this.currentState,
+      (key) => this.loader.has(key),
+      this.bedPack,
+    );
+    const generatedKey = bedKeyForPack(this.bedPack, theme.id, this.currentState);
     if (this.loader.has(generatedKey)) {
+      this.playingBed = { key: generatedKey, pack: this.bedPack, theme: theme.id, state: this.currentState };
       this._buildGeneratedBed(ctx, set, generatedKey);
       return set;
     }
@@ -639,7 +685,13 @@ export class MusicEngine {
     const borrowed = this._borrowedGeneratedKey(theme.id, this.currentState);
     if (borrowed) {
       this.source = 'generated';
-      this._buildGeneratedBed(ctx, set, borrowed);
+      this.playingBed = {
+        key: borrowed.key,
+        pack: this.bedPack,
+        theme: theme.id,
+        state: borrowed.state,
+      };
+      this._buildGeneratedBed(ctx, set, borrowed.key);
       return set;
     }
 
@@ -674,26 +726,29 @@ export class MusicEngine {
   // External buffer layer
   // ---------------------------------------------------------------------------
 
-  /** Generated take of the same theme for another state, used while ours renders. */
-  private _borrowedGeneratedKey(themeId: string, state: MusicState): string | null {
+  /**
+   * Generated take of the same theme for another state, used while ours renders.
+   * The state travels with it so the badge can name the clip that is playing.
+   */
+  private _borrowedGeneratedKey(themeId: string, state: MusicState): { key: string; state: MusicState } | null {
     for (const other of ['explore', 'combat'] as MusicState[]) {
       if (other === state) continue;
-      const key = generatedBgmKey(themeId, other);
-      if (this.loader.has(key)) return key;
+      const key = bedKeyForPack(this.bedPack, themeId, other);
+      if (this.loader.has(key)) return { key, state: other };
     }
     return null;
   }
 
-  /** Beat metadata for a `bgm_gen_{theme}_{state}` key, if the shipped pack provides it. */
+  /**
+   * Beat metadata for a generated-clip key, if the pack that owns the key
+   * provides it (the ACE pack lives in its own namespace and manifest).
+   */
   private _bedMetaFor(key: string): ReturnType<typeof bedMeta> {
-    let manifest: BedManifest | null = null;
-    try {
-      manifest = typeof __BGM_GEN_BEDS__ === 'undefined' ? null : __BGM_GEN_BEDS__ ?? null;
-    } catch {
-      manifest = null;
-    }
+    const isAce = key.startsWith(ACE_BGM_PREFIX);
+    const prefix = isAce ? ACE_BGM_PREFIX : GENERATED_BGM_PREFIX;
+    const manifest = bedPackManifest(isAce ? 'ace' : 'mrt');
     if (!manifest) return null;
-    const match = /^bgm_gen_(.+)_(explore|combat|victory)$/.exec(key);
+    const match = /^(.+)_(explore|combat|victory)$/.exec(key.slice(prefix.length));
     if (!match) return null;
     return bedMeta(manifest, match[1], match[2] as MusicState);
   }
