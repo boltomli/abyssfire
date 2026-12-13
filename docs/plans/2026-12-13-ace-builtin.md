@@ -148,10 +148,26 @@ M3 的代码部分（`tools/ace-desktop-embed/` 脚本 + Tauri 编排）不依�
 
 **还没做的**：
 
-1. **真机端到端**：本机已有本地 ACE 分支（`D:/exp/ACE-Music-V1-Flash`，`local/lan-entry`），
-   程序已用 `cargo build --release --locked` 编出来并打进内置包；
-   权重正在下到该仓库的 `models/`（8.6 GiB：lm-fp8 + dit + decoder），
-   下完之后还要起 Python 运行时（uv + torch/vLLM）才能真机出声。
-2. **权重下载的进度**：面板现在只显示「下载中」，
+1. **权重下载的进度**：面板现在只显示「下载中」，
    没有百分比（`acemusic download` 的进度要靠解析它的输出）。
-3. **流式（M2）**：PCM 代理还没接进 `AudioLoader`。
+2. **流式（M2）**：PCM 代理还没接进 `AudioLoader`。
+
+### 8.1 真机（2026-12-13）
+
+本机就是开发机，所以整条链路能在这里真跑一遍：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 编译程序 | `cargo build --release --locked` → `acemusic.exe`（9.8 MB，Apache-2.0），已打进 `.pkg/acemusic/` |
+| 硬件 | `acemusic hardware` 认出 RTX 4060 Laptop 8 GB，给出 fp8 + 低显存 + 分词表切分的推荐配置 |
+| 权重 | `acemusic download --models <仓库>/models` → 8.7 GB（dit 5.6 G + lm-fp8 2.4 G + decoder 690 M） |
+| 运行时 | `acemusic service start` 自己装 Python 3.13 + torch/vLLM 到 `%LOCALAPPDATA%\acemusic\runtime\` |
+| 音乐包 | `npm run music:beds:ace -- --url http://127.0.0.1:23765` → 14 条 60 s bed |
+
+**下载的坑**（都会让下载看起来「卡在 0%」）：
+
+- Windows 上 `acemusic download` 读**系统代理**；HF 的 302 会跳到
+  `cas-bridge.xethub.hf.co`，那个主机也走代理 → 实测 14 KB/s（直连 12 MB/s）。
+  用 `NO_PROXY` 放行 HF 域名可解决，但 **ModelScope 源更快**（实测 25–35 MB/s）。
+- 反过来，**运行时安装（uv / PyPI）必须走代理**：直连 29 KB/s，代理 3.3 MB/s。
+  所以「下权重用 ModelScope + 装运行时用默认代理」是最快的组合。

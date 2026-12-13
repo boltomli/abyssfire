@@ -195,13 +195,15 @@ export class AceService {
    * port, else a scan of the range it may have moved to.
    */
   async address() {
+    // The usual case is the default port, and asking the program costs a
+    // process — so probe that first and only then ask what it prints.
+    const local = await this.probe(this.config.base);
+    if (local.reachable) return this.config.base;
     const printed = await this.ps();
-    if (printed) {
+    if (printed && printed !== this.config.base) {
       const probe = await this.probe(printed);
       if (probe.reachable) return printed;
     }
-    const local = await this.probe(this.config.base);
-    if (local.reachable) return this.config.base;
     // A LAN or public address belongs to somebody else: the port range only
     // applies to the service we manage ourselves.
     if (!isLocalAddress(this.config.base)) return null;
@@ -249,7 +251,9 @@ export class AceService {
 
   /** The work behind `start()`; one call at a time. */
   async runStart(options = {}) {
-    const timeoutMs = options.timeoutMs ?? 180_000;
+    // The first start prepares the Python runtime and loads the models into
+    // the GPU, which takes far longer than a later one.
+    const timeoutMs = options.timeoutMs ?? 1_800_000;
     const existing = await this.address();
     if (existing) return { started: false, address: existing, alreadyRunning: true };
 

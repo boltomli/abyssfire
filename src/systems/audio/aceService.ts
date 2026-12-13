@@ -142,7 +142,9 @@ export class AceServiceClient {
    * and loads the models first, which takes minutes on a fresh machine.
    */
   async start(): Promise<AceServiceAction | null> {
-    const payload = await this.request('/ace/start', { method: 'POST' }, 10 * 60_000);
+    // The first start prepares the Python runtime and loads the models, so
+    // this call can stay open for a long time.
+    const payload = await this.request('/ace/start', { method: 'POST' }, 35 * 60_000);
     return payload === null ? null : this.parseAction(payload);
   }
 

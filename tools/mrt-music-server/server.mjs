@@ -82,8 +82,8 @@ const ACE_URL_IS_LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i
 const ACE_AUTOSTART = process.env.ACE_AUTOSTART === undefined
   ? ACE_URL_IS_LOCAL
   : /^(1|true|yes)$/i.test(process.env.ACE_AUTOSTART);
-/** How long to wait for the service to come up. */
-const ACE_START_TIMEOUT_MS = Number(process.env.ACE_START_TIMEOUT_MS ?? 180_000);
+/** How long to wait for the service to come up (the first start prepares the runtime and loads the models). */
+const ACE_START_TIMEOUT_MS = Number(process.env.ACE_START_TIMEOUT_MS ?? 1_800_000);
 const CACHE_DIR = resolve(process.env.MRT_CACHE_DIR ?? join(HERE, 'cache'));
 const TOOLKIT_DIR = resolve(process.env.MRT_TOOLKIT ?? join(HERE, '..', '..', '..', 'mrt-toolkit'));
 const PYTHON = process.env.MRT_PYTHON
