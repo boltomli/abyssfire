@@ -86,11 +86,11 @@ ACE 仓库的 CLI 已经把这件事做完（`acemusic download` / `service star
 
 | 里程碑 | 内容 | 验收 |
 | --- | --- | --- |
-| **M0 局域网跑通**（形态 A） | 用局域网那台 ACE + `lan-serve.py`，Windows 侧 `ACE_URL=https://<host>:23767 ACE_PASSWORD=… ACE_INSECURE=1` 跑 `npm run music:beds:ace` | 产出 14 条真实 ACE bed（60 s、按小节对齐），manifest 的 bpm 与场景一致 |
+| **M0 局域网跑通**（形态 A） | 用局域网那台 ACE + `lan-serve.py`，Windows 侧 `ACE_URL=https://<host>:23767 ACE_PASSWORD=… ACE_INSECURE=1` 跑 `npm run music:beds:ace` | ✅ 已用本机的 ACE 服务产出 14 条真实 ACE bed（60 s、按小节对齐），manifest 的 bpm 与场景一致 |
 | **M1 公网跑通**（形态 B） | 公网主机跑 ACE 或 LAN 入口（真证书），sidecar 指向它 | 远程补片成功、预算内返回、缓存命中 |
 | **M2 流式接入** | sidecar 加 PCM 代理（`/api/sessions/{id}/pcm`）→ `AudioLoader` 可续写缓冲 → `MusicEngine` 流式层 | 生成中就能听到（ACE 在 GPU 上比播放更快），**流式不套 3 分钟预算** |
 | **M3 内置编排** | `tools/ace-desktop-embed/`（打包/自检脚本）+ `tools/ace-music-beds/aceService.mjs`（编排官方 CLI）+ `src-tauri/src/lib.rs` 拉起 ACE 服务与 sidecar + 音频设置里的「本地 ACE 服务」一行 | 全新 Windows 机器：装 → 下模型 → 起服务 → 游戏内切到 ACE 并出声 |
-| **M4 发行** | 真实 ACE bed 随包、归属文案到位、许可文件入库 | `npm test` / `smoke:dist` / 归属文案检查全绿 |
+| **M4 发行** | 真实 ACE bed 随包、归属文案到位、许可文件入库 | 随包 bed ✅（`public/assets/audio/bgm_gen_ace/` + CREDITS.md）、归属文案 ✅（音频面板 + 制作名单）、`npm test` / `smoke:dist` 全绿 |
 
 M2 之后，「一次完整生成 < 3 分钟」这条约束只作用于**补片**（要整段文件、缓存、按预算截断）；
 **流式没有上限**，这是流式相对完整生成的根本优势。

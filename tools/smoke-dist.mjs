@@ -148,6 +148,9 @@ async function visit(url, waitMs) {
 }
 
 const plain = await visit(BASE, 9000);
+// The ACE bed pack is the other shipped set of beds (?bgm=ace): the same
+// offline clips, rendered with ACE Music v1 Flash.
+const acePack = await visit(`${BASE}?bgm=ace`, 9000);
 // The generated take lands when the sidecar finishes rendering: a couple of seconds
 // for the demo backend, ~2 minutes for the packaged ONNX sidecar (20 s take, RTF ≈ 5).
 const optIn = await visit(`${BASE}?mrt`, 14000);
@@ -158,6 +161,24 @@ while (!responses.some((r) => r.url.endsWith('.wav')) && Date.now() < clipDeadli
   optIn.responses = [...responses];
   optIn.consoleErrors = [...consoleErrors];
 }
+
+const aceBedRequests = (r) => r.requests.filter((u) => u.includes('/bgm_gen_ace/') && u.endsWith('.ogg'));
+
+// One ACE bed, decoded the same way.
+const aceBedUrl = aceBedRequests(acePack).find((u) => u.endsWith('menu_explore.ogg')) ?? aceBedRequests(acePack)[0];
+const aceBed = aceBedUrl
+  ? await send('Runtime.evaluate', {
+    expression: `(async () => {
+      const res = await fetch(${JSON.stringify(aceBedUrl)});
+      const buf = await res.arrayBuffer();
+      const bytes = buf.byteLength;
+      const audio = await new AudioContext().decodeAudioData(buf);
+      return JSON.stringify({ bytes, duration: audio.duration, channels: audio.numberOfChannels, rate: audio.sampleRate });
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  }).then((r) => (r.result?.value ? JSON.parse(r.result.value) : null))
+  : null;
 
 // Decode the take with the browser's real decoder — the same path the game uses.
 // A synth/format bug would show up here as a decode failure.
@@ -225,6 +246,7 @@ const report = {
     consoleErrors: optIn.consoleErrors,
     decodedTake: decoded,
     shippedBed: { url: shippedBedUrl, decoded: shippedBed },
+  aceBed: { url: aceBedUrl, decoded: aceBed },
     server: status && { backend: status.backend, cache: status.cache },
   },
 };
@@ -237,6 +259,10 @@ const checks = {
   'plain build loads the shipped generated beds': bedRequests(plain).length > 0,
   'shipped bed decodes (48k stereo, ~60 s)': !!shippedBed
     && shippedBed.channels === 2 && shippedBed.rate === 48000 && shippedBed.duration > 30,
+  '?bgm=ace loads the shipped ACE beds': aceBedRequests(acePack).length > 0,
+  'ACE bed decodes (48k stereo, ~50 s)': !!aceBed
+    && aceBed.channels === 2 && aceBed.rate === 48000 && aceBed.duration > 30,
+  '?bgm=ace has no console errors': acePack.consoleErrors.length === 0,
   '?mrt probes /health': report.optIn.requestsToSidecar.some((u) => u.endsWith('/health')),
   '?mrt posts /generate': optIn.requests.some((u) => u.endsWith('/generate')),
   'generated take was fetched (200)': clipOk || (status?.cache ?? 0) > 0,

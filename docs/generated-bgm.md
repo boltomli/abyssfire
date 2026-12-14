@@ -314,6 +314,8 @@ python3 lan-serve.py --listen auto:23767 --upstream 127.0.0.1:23765 \
 
 ### 11.3 生成 bed 包
 
+> 这一包已经用本地 ACE 分支真机生成并随包发布（14 条，60 s，按小节对齐）。
+
 ```bash
 npm run music:beds:ace                                       # 本机服务
 npm run music:beds:ace -- --only emerald_plains --states explore
@@ -426,4 +428,4 @@ const pcm = await fetchPcm(config, sessionId, startFrame, endFrame);
   （`npm run music:beds:ace:mock` 起一个假服务，再把 `--url` 指过去）。
 - `npm run music:pkg:ace`：打包内置形态并自检（用替身程序，不需要模型）。
 - 真实 ACE 服务的端到端（`npm run music:beds:ace`）需要本机/局域网有一台跑着 ACE 的机器；
-  本仓库当前**没有**随包 ACE bed —— 生成它需要 ACE 服务在场。
+  本仓库的随包 ACE bed 已用本地 ACE 分支生成（见 §11.5 的真机记录）。
